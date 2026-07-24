@@ -1,0 +1,29 @@
+# ===== Python =====
+__pycache__/
+*.pyc
+backend/venv/
+agent/venv/
+*.egg-info/
+
+# ===== ฐานข้อมูล (มีข้อมูลนักเรียน / PII — ห้าม commit) =====
+backend/educontrol.db
+*.db
+*.sqlite3
+
+# ===== ความลับ / ค่าตั้งค่า =====
+.env
+*.env
+
+# ===== ไฟล์ agent ที่ build แล้ว =====
+agent/build/
+agent/dist/
+agent/*.spec
+backend/agent_dist/*.exe
+
+# ===== Frontend =====
+frontend/node_modules/
+frontend/dist/
+
+# ===== ระบบ =====
+.DS_Store
+*.log

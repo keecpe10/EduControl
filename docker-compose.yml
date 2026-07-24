@@ -1,0 +1,23 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15
+    container_name: educontrol_db
+    environment:
+      POSTGRES_USER: educontrol
+      POSTGRES_PASSWORD: educontrol_password
+      POSTGRES_DB: educontrol_db
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:alpine
+    container_name: educontrol_redis
+    ports:
+      - "6380:6379"
+
+volumes:
+  postgres_data:

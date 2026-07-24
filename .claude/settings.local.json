@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e \"const p=require\\('./node_modules/lucide-react/package.json'\\); console.log\\('lucide-react', p.version\\)\")",
+      "Bash(node -e \"const l=require\\('lucide-react'\\); const need=['LockOpen','MonitorOff','LogOut','AlertCircle','Monitor','LayoutGrid','Shield','Power','Eye','RotateCcw','Lock','MessageSquare','Usb','Terminal','Activity','Settings','Globe','Send','Maximize2','Fingerprint','GraduationCap','CalendarDays','ArrowRight','User','MonitorPlay','X']; const missing=need.filter\\(n=>!l[n]\\); console.log\\('missing:', missing.length?missing.join\\(', '\\):'none'\\)\")",
+      "Bash(./venv/bin/python -c ' *)",
+      "Bash(./venv/bin/python seed.py)",
+      "Bash(./venv/bin/python app.py)",
+      "Bash(echo \"started pid $!\")",
+      "Read(//tmp/**)",
+      "Bash(./venv/bin/pip freeze *)",
+      "Bash(pkill -f \"backend/app.py\")",
+      "Bash(lsof -nP -iTCP:5001)",
+      "Bash(lsof -nP -iUDP:50505)",
+      "Bash(kill 12728)",
+      "Bash(kill -9 12728)",
+      "Bash(node -e \"const l=require\\('lucide-react'\\); ['ScreenShare','ScreenShareOff','MonitorUp','Cast','MonitorPlay','StopCircle','PlayCircle','Radio'].forEach\\(n=>console.log\\(n, !!l[n]\\)\\)\")",
+      "Bash(echo \"pid $!\")",
+      "Bash(lsof -nP -iTCP:5001 -sTCP:LISTEN)",
+      "Bash(kill 14015)",
+      "Bash(./venv/bin/python -c \"import app; print\\('backend imports OK'\\)\")",
+      "Bash(kill 14906)",
+      "Bash(lsof -nP -iTCP:5002)",
+      "Bash(node -e \"const l=require\\('lucide-react'\\); ['LogIn','UserCheck','KeyRound'].forEach\\(n=>console.log\\(n, !!l[n]\\)\\)\")",
+      "Bash(./venv/bin/python -c \"import ast; ast.parse\\(open\\('main.py'\\).read\\(\\)\\); print\\('main.py syntax OK'\\)\")",
+      "Bash(./venv/bin/python -c \"import psycopg; print\\('psycopg version:', psycopg.__version__\\)\")",
+      "Bash(./venv/bin/python -c \"import app; print\\('backend imports OK'\\); print\\('routes:', [str\\(r\\) for r in app.app.url_map.iter_rules\\(\\) if 'students' in str\\(r\\)]\\)\")",
+      "Bash(./venv/bin/python -c \"import app; print\\('backend OK'\\)\")",
+      "Bash(git --version)",
+      "Bash(gh --version)",
+      "Bash(gh auth *)"
+    ]
+  }
+}

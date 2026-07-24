@@ -1,0 +1,6 @@
+python-socketio[client]
+psutil
+mss
+Pillow
+pystray
+pyinstaller
