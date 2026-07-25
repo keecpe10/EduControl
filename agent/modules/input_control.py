@@ -26,3 +26,48 @@ def to_absolute(nx, ny):
     nx = min(max(nx, 0.0), 1.0)
     ny = min(max(ny, 0.0), 1.0)
     return int(round(nx * ABS_MAX)), int(round(ny * ABS_MAX))
+
+
+# ถ้าไม่ได้ยินคำสั่งจากครูเกินเวลานี้ ให้ปลดบล็อกเอง (fail-open)
+# จำเป็นเพราะ socket.io ตั้ง pingInterval 25s + pingTimeout 20s
+# กรณีถอดสายแลนจึงอาจใช้เวลาถึง ~45 วินาทีกว่าจะรู้ตัว
+BLOCK_WATCHDOG_SECONDS = 30
+
+
+class InputState:
+    """
+    สถานะการบล็อก input — แยกออกจากโค้ด Windows เพื่อให้ทดสอบได้
+
+    effective_block = control_active OR block_manual
+    """
+
+    def __init__(self, watchdog_seconds=BLOCK_WATCHDOG_SECONDS):
+        self.control_active = False
+        self.block_manual = False
+        self.watchdog_seconds = watchdog_seconds
+        self._last_seen = None
+
+    def touch(self, now):
+        """บันทึกว่าเพิ่งได้ยินเสียงจากครู"""
+        self._last_seen = now
+
+    def set_control(self, active, now):
+        self.control_active = active
+        self.touch(now)
+
+    def set_manual(self, blocked, now):
+        self.block_manual = blocked
+        self.touch(now)
+
+    def clear(self):
+        """ปลดทุกอย่าง ใช้ตอนหลุดการเชื่อมต่อ"""
+        self.control_active = False
+        self.block_manual = False
+        self._last_seen = None
+
+    def should_block(self, now):
+        if not (self.control_active or self.block_manual):
+            return False
+        if self._last_seen is None:
+            return False
+        return (now - self._last_seen) <= self.watchdog_seconds
