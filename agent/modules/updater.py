@@ -47,22 +47,56 @@ def apply_update(download_url):
         return False
 
     # 2) เขียนสคริปต์อัปเดต
+    #    - รอ agent ปิดตัวไม่เกิน ~10 วิ แล้ว "บังคับปิด" ถ้ายังค้าง
+    #      (PyInstaller onefile มี 2 process ชื่อเดียวกัน หรืออาจมีหลายอินสแตนซ์)
+    #    - ลอง move ซ้ำได้ กันไฟล์ถูกล็อกชั่วคราว
+    #    - เขียน log ไว้ตรวจสอบเวลามีปัญหา
+    log = os.path.join(tempfile.gettempdir(), 'educontrol_update.log')
     bat = (
         "@echo off\r\n"
+        "setlocal enabledelayedexpansion\r\n"
+        f'set LOG="{log}"\r\n'
+        'echo [%date% %time%] start update >%LOG%\r\n'
         "timeout /t 2 /nobreak >nul\r\n"
+        "set /a n=0\r\n"
         ":wait\r\n"
-        f'tasklist /fi "imagename eq {exe_name}" 2>nul | find /i "{exe_name}" >nul '
-        "&& ( timeout /t 1 /nobreak >nul & goto wait )\r\n"
-        f'move /y "{new_exe}" "{cur_exe}" >nul\r\n'
+        f'tasklist /fi "imagename eq {exe_name}" 2>nul | find /i "{exe_name}" >nul || goto ready\r\n'
+        "set /a n+=1\r\n"
+        "if !n! geq 10 (\r\n"
+        f'  echo force killing {exe_name} >>%LOG%\r\n'
+        f'  taskkill /f /im "{exe_name}" >>%LOG% 2>&1\r\n'
+        "  timeout /t 2 /nobreak >nul\r\n"
+        "  goto ready\r\n"
+        ")\r\n"
+        "timeout /t 1 /nobreak >nul\r\n"
+        "goto wait\r\n"
+        "\r\n"
+        ":ready\r\n"
+        "set /a m=0\r\n"
+        ":retry\r\n"
+        f'move /y "{new_exe}" "{cur_exe}" >>%LOG% 2>&1 && goto launch\r\n'
+        "set /a m+=1\r\n"
+        "if !m! lss 5 ( timeout /t 1 /nobreak >nul & goto retry )\r\n"
+        "echo move failed >>%LOG%\r\n"
+        "\r\n"
+        ":launch\r\n"
+        f'echo launching new version >>%LOG%\r\n'
         f'start "" "{cur_exe}"\r\n'
-        'del "%~f0"\r\n'
+        '(goto) 2>nul & del "%~f0"\r\n'
     )
     bat_path = os.path.join(tempfile.gettempdir(), 'educontrol_update.bat')
     with open(bat_path, 'w', encoding='utf-8') as f:
         f.write(bat)
 
-    # 3) รัน .bat แบบ detached แล้วปิดตัวเอง
+    # 3) รัน .bat แบบไม่แสดงหน้าต่าง แล้วปิดตัวเอง
+    #    CREATE_NO_WINDOW: ไม่ให้ cmd เปิดหน้าต่างดำให้นักเรียนเห็น
+    #    (DETACHED_PROCESS ใช้ไม่ได้ เพราะ cmd จะสร้าง console ใหม่ขึ้นมาเอง)
     print('[Update] เริ่มติดตั้งเวอร์ชันใหม่ กำลังรีสตาร์ท...')
-    DETACHED = 0x00000008  # DETACHED_PROCESS
-    subprocess.Popen(['cmd', '/c', bat_path], creationflags=DETACHED, close_fds=True)
+    CREATE_NO_WINDOW = 0x08000000
+    CREATE_NEW_PROCESS_GROUP = 0x00000200
+    subprocess.Popen(
+        ['cmd', '/c', bat_path],
+        creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+        close_fds=True,
+    )
     os._exit(0)
