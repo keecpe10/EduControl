@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, MousePointerClick, Eye } from 'lucide-react';
 import { Socket } from 'socket.io-client';
+import { keyToRemote, type RemoteInputEvent } from '../lib/keymap';
 
 interface RemoteViewModalProps {
   macAddress: string;
@@ -11,6 +12,9 @@ interface RemoteViewModalProps {
 
 const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname, socket, onClose }) => {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
+  const [controlling, setControlling] = useState(false);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const lastMoveRef = useRef(0);
 
   useEffect(() => {
     if (!socket) return;
@@ -29,6 +33,53 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
     };
   }, [socket, macAddress]);
 
+  // เข้า/ออกโหมดควบคุม
+  useEffect(() => {
+    if (!socket || !controlling) return;
+    socket.emit('remote_control_start', { target: macAddress });
+    surfaceRef.current?.focus();
+    return () => { socket.emit('remote_control_stop', { target: macAddress }); };
+  }, [socket, controlling, macAddress]);
+
+  const send = (ev: RemoteInputEvent) => {
+    if (socket && controlling) socket.emit('remote_input', { target: macAddress, ...ev });
+  };
+
+  // แปลงตำแหน่งเมาส์บนภาพเป็นสัดส่วน 0-1 ของจอนักเรียน
+  const norm = (e: React.MouseEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  };
+
+  const onMouseMove = (e: React.MouseEvent) => {
+    if (!controlling) return;
+    const now = performance.now();
+    if (now - lastMoveRef.current < 25) return; // ~40 ครั้ง/วินาที
+    lastMoveRef.current = now;
+    const { x, y } = norm(e);
+    send({ t: 'm', x, y });
+  };
+
+  const onMouseBtn = (e: React.MouseEvent, down: boolean) => {
+    if (!controlling) return;
+    e.preventDefault();
+    const btn = e.button === 2 ? 'r' : e.button === 1 ? 'm' : 'l';
+    const { x, y } = norm(e);
+    send({ t: 'b', btn, down, x, y });
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (!controlling) return;
+    send({ t: 's', dy: e.deltaY > 0 ? -120 : 120 });
+  };
+
+  const onKey = (e: React.KeyboardEvent, down: boolean) => {
+    if (!controlling) return;
+    e.preventDefault();
+    const ev = keyToRemote(e.nativeEvent, down);
+    if (ev) send(ev);
+  };
+
   return (
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" style={{ maxWidth: '960px' }}>
@@ -41,7 +92,14 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
               ดูหน้าจอสด — {hostname}
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              className={`btn btn-sm ${controlling ? 'btn-danger' : 'btn-ghost'}`}
+              onClick={() => setControlling(v => !v)}
+              title={controlling ? 'ออกจากโหมดควบคุม' : 'เข้าควบคุมเมาส์และคีย์บอร์ด'}
+            >
+              {controlling ? <><Eye size={13} /> ดูอย่างเดียว</> : <><MousePointerClick size={13} /> เข้าควบคุม</>}
+            </button>
             <button className="btn-icon" title="ปิด" onClick={onClose} style={{ color: 'var(--red)' }}>
               <X size={16} />
             </button>
@@ -49,7 +107,23 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
         </div>
 
         {/* Screen Feed */}
-        <div style={{ background: '#000', minHeight: '440px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+        <div
+          ref={surfaceRef}
+          tabIndex={controlling ? 0 : -1}
+          onMouseMove={onMouseMove}
+          onMouseDown={e => onMouseBtn(e, true)}
+          onMouseUp={e => onMouseBtn(e, false)}
+          onContextMenu={e => e.preventDefault()}
+          onWheel={onWheel}
+          onKeyDown={e => onKey(e, true)}
+          onKeyUp={e => onKey(e, false)}
+          style={{
+            background: '#000', minHeight: '440px', display: 'flex',
+            alignItems: 'center', justifyContent: 'center', position: 'relative',
+            cursor: controlling ? 'crosshair' : 'default',
+            outline: controlling ? '2px solid var(--red)' : 'none',
+          }}
+        >
           {imageSrc ? (
             <img src={imageSrc} alt={`${hostname} screen`} style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }} />
           ) : (
@@ -65,6 +139,12 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
             <span style={{ fontSize: '11px', fontWeight: 500, color: '#fff' }}>LIVE</span>
           </div>
         </div>
+
+        {controlling && (
+          <div style={{ padding: '8px 16px', fontSize: '11px', color: 'var(--text-secondary)', borderTop: '1px solid var(--border)' }}>
+            * ส่ง Ctrl+Alt+Del ไม่ได้ — Windows สงวนไว้ให้ระบบ
+          </div>
+        )}
       </div>
     </div>
   );
