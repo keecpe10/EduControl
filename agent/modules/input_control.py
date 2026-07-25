@@ -8,6 +8,7 @@ Remote Input Control
 บนระบบที่ไม่ใช่ Windows ทุกอย่างเป็น mock เพื่อให้ dev บน macOS ต่อได้
 """
 import platform
+import threading
 
 IS_WINDOWS = platform.system() == 'Windows'
 
@@ -219,3 +220,176 @@ def _utf16_units(ch):
     """แตกอักขระเป็น UTF-16 code unit (อักขระนอก BMP ได้ 2 ตัว)"""
     raw = ch.encode('utf-16-le')
     return [int.from_bytes(raw[i:i + 2], 'little') for i in range(0, len(raw), 2)]
+
+
+# แฟล็ก injected — คนละค่ากันระหว่างคีย์บอร์ดกับเมาส์ สลับกันแล้วบล็อกพัง
+LLKHF_INJECTED = 0x10  # KBDLLHOOKSTRUCT.flags
+LLMHF_INJECTED = 0x01  # MSLLHOOKSTRUCT.flags
+
+WH_KEYBOARD_LL = 13
+WH_MOUSE_LL = 14
+WM_QUIT = 0x0012
+
+
+def is_admin():
+    """เช็คว่ารันด้วยสิทธิ์ administrator ไหม"""
+    if not IS_WINDOWS:
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+if IS_WINDOWS:
+    class KBDLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ('vkCode', wintypes.DWORD),
+            ('scanCode', wintypes.DWORD),
+            ('flags', wintypes.DWORD),
+            ('time', wintypes.DWORD),
+            ('dwExtraInfo', ULONG_PTR),
+        ]
+
+    class MSLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ('pt', wintypes.POINT),
+            ('mouseData', wintypes.DWORD),
+            ('flags', wintypes.DWORD),
+            ('time', wintypes.DWORD),
+            ('dwExtraInfo', ULONG_PTR),
+        ]
+
+    HOOKPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM
+    )
+
+    user32.SetWindowsHookExW.argtypes = (
+        ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD
+    )
+    user32.SetWindowsHookExW.restype = wintypes.HHOOK
+    user32.CallNextHookEx.argtypes = (
+        wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM
+    )
+    user32.CallNextHookEx.restype = ctypes.c_ssize_t
+    user32.UnhookWindowsHookEx.argtypes = (wintypes.HHOOK,)
+    user32.GetMessageW.argtypes = (
+        ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT
+    )
+    user32.PostThreadMessageW.argtypes = (
+        wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+    )
+
+
+class InputBlocker:
+    """
+    บล็อกเมาส์และคีย์บอร์ดของนักเรียน
+
+    ติดตั้ง low-level hook ใน thread แยกที่มี message pump ของตัวเอง
+    เพราะ WH_KEYBOARD_LL / WH_MOUSE_LL บังคับว่า thread ที่ติดตั้ง hook
+    ต้องมีลูป GetMessage ไม่งั้น Windows จะถอด hook ทิ้งเอง
+
+    event ที่มีแฟล็ก injected คือของที่ครูสั่งมา ต้องปล่อยผ่าน
+    ไม่งั้นครูจะคุมเครื่องไม่ได้ขณะบล็อกอยู่
+    """
+
+    def __init__(self):
+        self.is_blocked = False
+        self._thread = None
+        self._thread_id = None
+        self._ready = threading.Event()
+        self._kb_hook = None
+        self._mouse_hook = None
+        # ต้องเก็บ reference ของ callback ไว้ ไม่งั้นถูก GC เก็บแล้วโปรแกรมพัง
+        self._kb_proc = None
+        self._mouse_proc = None
+
+    def start(self):
+        if self.is_blocked:
+            return
+        self.is_blocked = True
+        if not IS_WINDOWS:
+            print('[Block] (mock) บล็อกเมาส์และคีย์บอร์ด')
+            return
+        self._ready.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        self._ready.wait(timeout=3)
+        if is_admin():
+            try:
+                user32.BlockInput(True)
+            except Exception as e:
+                print(f'[Block] BlockInput ไม่สำเร็จ (ข้ามได้): {e}')
+
+    def stop(self):
+        if not self.is_blocked:
+            return
+        self.is_blocked = False
+        if not IS_WINDOWS:
+            print('[Block] (mock) ปลดบล็อก')
+            return
+        if is_admin():
+            try:
+                user32.BlockInput(False)
+            except Exception:
+                pass
+        if self._thread_id:
+            user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+        if self._thread:
+            self._thread.join(timeout=3)
+        self._thread = None
+        self._thread_id = None
+
+    def _run(self):
+        """รันใน thread แยก — ติดตั้ง hook แล้วเข้า message pump"""
+        try:
+            self._thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
+
+            def kb_handler(ncode, wparam, lparam):
+                if ncode >= 0 and self.is_blocked:
+                    info = ctypes.cast(
+                        lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)
+                    ).contents
+                    if not (info.flags & LLKHF_INJECTED):
+                        return 1  # มาจากมือนักเรียน กลืนทิ้ง
+                return user32.CallNextHookEx(None, ncode, wparam, lparam)
+
+            def mouse_handler(ncode, wparam, lparam):
+                if ncode >= 0 and self.is_blocked:
+                    info = ctypes.cast(
+                        lparam, ctypes.POINTER(MSLLHOOKSTRUCT)
+                    ).contents
+                    if not (info.flags & LLMHF_INJECTED):
+                        return 1
+                return user32.CallNextHookEx(None, ncode, wparam, lparam)
+
+            self._kb_proc = HOOKPROC(kb_handler)
+            self._mouse_proc = HOOKPROC(mouse_handler)
+            self._kb_hook = user32.SetWindowsHookExW(
+                WH_KEYBOARD_LL, self._kb_proc, None, 0)
+            self._mouse_hook = user32.SetWindowsHookExW(
+                WH_MOUSE_LL, self._mouse_proc, None, 0)
+
+            if not self._kb_hook or not self._mouse_hook:
+                print(f'[Block] ติดตั้ง hook ไม่สำเร็จ '
+                      f'error={ctypes.get_last_error()}')
+                self.is_blocked = False
+                return
+        finally:
+            self._ready.set()
+
+        try:
+            msg = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                pass
+        except Exception as e:
+            print(f'[Block] message pump ผิดพลาด: {e}')
+        finally:
+            # ปลดบล็อกเสมอ ไม่ปล่อยให้เครื่องค้างในสถานะบล็อก
+            if self._kb_hook:
+                user32.UnhookWindowsHookEx(self._kb_hook)
+            if self._mouse_hook:
+                user32.UnhookWindowsHookEx(self._mouse_hook)
+            self._kb_hook = None
+            self._mouse_hook = None
+            self.is_blocked = False

@@ -118,3 +118,32 @@ def test_utf16_units_emoji_surrogate_pair():
     # high surrogate: 0xD83D, low surrogate: 0xDE00
     assert result[0] == 0xD83D
     assert result[1] == 0xDE00
+
+
+from modules.input_control import InputBlocker, is_admin
+
+
+def test_blocker_start_stop_is_safe_on_non_windows():
+    b = InputBlocker()
+    assert b.is_blocked is False
+    b.start()
+    assert b.is_blocked is True
+    b.stop()
+    assert b.is_blocked is False
+
+
+def test_blocker_start_twice_is_idempotent():
+    b = InputBlocker()
+    b.start()
+    b.start()
+    assert b.is_blocked is True
+    b.stop()
+    assert b.is_blocked is False
+
+
+def test_blocker_stop_without_start_does_not_raise():
+    InputBlocker().stop()
+
+
+def test_is_admin_returns_bool():
+    assert isinstance(is_admin(), bool)
