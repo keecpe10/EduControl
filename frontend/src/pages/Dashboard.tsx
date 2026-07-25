@@ -5,6 +5,7 @@ import {
   Monitor, LayoutGrid, Shield, Power, Eye, RotateCcw, Lock, LockOpen,
   MessageSquare, Usb, Terminal, Activity, Settings, Globe,
   LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download, History, Ban,
+  MousePointerBan, MousePointerClick,
 } from 'lucide-react';
 import RemoteViewModal from '../components/RemoteViewModal';
 import StudentsPanel from '../components/StudentsPanel';
@@ -32,7 +33,11 @@ interface Policy {
 }
 
 // ─── Computer Card ─────────────────────────────────────────────────────────────
-const ComputerCard = ({ data, onCommand, latestVersion, loginEnabled }: { data: ComputerData; onCommand: (mac: string, cmd: string) => void; latestVersion: string | null; loginEnabled: boolean }) => {
+const ComputerCard = ({ data, onCommand, latestVersion, loginEnabled, blocked, onToggleBlock }: {
+  data: ComputerData; onCommand: (mac: string, cmd: string) => void;
+  latestVersion: string | null; loginEnabled: boolean;
+  blocked: boolean; onToggleBlock: (mac: string, blocked: boolean) => void;
+}) => {
   const cpuColor = data.cpu > 80 ? 'progress-red' : data.cpu > 50 ? 'progress-amber' : 'progress-blue';
   const outdated = !!latestVersion && data.version !== latestVersion;
 
@@ -119,6 +124,14 @@ const ComputerCard = ({ data, onCommand, latestVersion, loginEnabled }: { data: 
             {icon}
           </button>
         ))}
+        <button
+          className="btn-icon"
+          title={blocked ? 'เปิดเมาส์และคีย์บอร์ด' : 'ปิดเมาส์และคีย์บอร์ด'}
+          onClick={() => onToggleBlock(data.mac_address, !blocked)}
+          style={{ flex: 1, color: blocked ? 'var(--red)' : undefined }}
+        >
+          <MousePointerBan size={14} />
+        </button>
       </div>
     </div>
   );
@@ -264,6 +277,8 @@ const Dashboard = () => {
   const [sharing, setSharing] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [loginEnabled, setLoginEnabled] = useState(true);
+  const [inputBlocked, setInputBlocked] = useState<Record<string, boolean>>({});
+  const [nonAdminAgents, setNonAdminAgents] = useState<Record<string, boolean>>({});
   const streamRef = useRef<MediaStream | null>(null);
   const shareIntervalRef = useRef<number | null>(null);
   const navigate = useNavigate();
@@ -309,6 +324,11 @@ const Dashboard = () => {
         if (!prev[data.mac_address]) return prev;
         return { ...prev, [data.mac_address]: { ...prev[data.mac_address], current_user: data.student_name } };
       });
+    });
+
+    s.on('input_state', (data: { mac_address: string; blocked: boolean; is_admin: boolean }) => {
+      setInputBlocked(prev => ({ ...prev, [data.mac_address]: data.blocked }));
+      setNonAdminAgents(prev => ({ ...prev, [data.mac_address]: !data.is_admin }));
     });
 
     return () => { s.disconnect(); };
@@ -357,6 +377,15 @@ const Dashboard = () => {
   const broadcast = (command: string, extra: Record<string, unknown> = {}) => {
     if (!socket) return;
     socket.emit('execute_command', { target: 'all', command, ...extra });
+  };
+
+  const online = Object.values(computers);
+
+  const setBlock = (target: string, blocked: boolean) => {
+    socket?.emit('input_block', { target, blocked });
+    if (target === 'all') {
+      setInputBlocked(Object.fromEntries(online.map(c => [c.mac_address, blocked])));
+    }
   };
 
   // ---- แชร์หน้าจอครูไปทุกเครื่อง ----
@@ -423,7 +452,6 @@ const Dashboard = () => {
     navigate('/login');
   };
 
-  const online = Object.values(computers);
   const onlineCount = online.length;
   const outdatedCount = latestVersion ? online.filter(c => c.version !== latestVersion).length : 0;
 
@@ -497,6 +525,12 @@ const Dashboard = () => {
               <button className="btn btn-ghost btn-sm" onClick={() => broadcast('unlock')}>
                 <LockOpen size={13} /> ปลดล็อกทั้งหมด
               </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setBlock('all', true)}>
+                <MousePointerBan size={13} /> ปิดเมาส์/คีย์บอร์ดทั้งหมด
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setBlock('all', false)}>
+                <MousePointerClick size={13} /> เปิดคืนทั้งหมด
+              </button>
               <button className="btn btn-danger btn-sm" onClick={shutdownAll}>
                 <Power size={13} /> ปิดทั้งหมด
               </button>
@@ -510,12 +544,22 @@ const Dashboard = () => {
           )}
         </div>
 
+        {activeTab === 'computers' && online.some(c => nonAdminAgents[c.mac_address]) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', marginBottom: '14px', fontSize: '12px', background: 'rgba(234,88,12,0.08)', border: '1px solid rgba(234,88,12,0.25)', borderRadius: '10px', color: 'var(--orange)' }}>
+            <Shield size={14} />
+            บางเครื่องรัน agent โดยไม่มีสิทธิ์ administrator — บล็อกเมาส์/คีย์บอร์ดในหน้าต่างที่รันด้วยสิทธิ์ admin (เช่น Task Manager) ไม่ได้
+          </div>
+        )}
+
         {/* Computers Tab */}
         {activeTab === 'computers' && (
           onlineCount > 0 ? (
             <div className="computer-grid stagger">
               {online.map(pc => (
-                <ComputerCard key={pc.mac_address} data={pc} onCommand={handleCommand} latestVersion={latestVersion} loginEnabled={loginEnabled} />
+                <ComputerCard key={pc.mac_address} data={pc} onCommand={handleCommand}
+                  latestVersion={latestVersion} loginEnabled={loginEnabled}
+                  blocked={!!inputBlocked[pc.mac_address]}
+                  onToggleBlock={setBlock} />
               ))}
             </div>
           ) : (
