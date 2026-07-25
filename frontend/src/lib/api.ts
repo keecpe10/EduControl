@@ -111,6 +111,28 @@ export function deleteInactiveStudents(): Promise<{ message: string; deleted: nu
   return authedFetch('/api/students/inactive', { method: 'DELETE' });
 }
 
+// ---- ตั้งค่าระบบ ----
+export function getSettings(): Promise<{ login_enabled: boolean }> {
+  return authedFetch('/api/settings');
+}
+export function updateSettings(s: { login_enabled?: boolean }): Promise<{ login_enabled: boolean }> {
+  return authedFetch('/api/settings', { method: 'POST', body: JSON.stringify(s) });
+}
+
+// ---- ประวัติการเข้าใช้งานเครื่อง ----
+export interface SessionRow {
+  id: number;
+  student_id: string;
+  student_name: string;
+  computer: string | null;
+  mac_address: string | null;
+  login_time: string | null;
+  logout_time: string | null;
+}
+export function getSessions(): Promise<SessionRow[]> {
+  return authedFetch('/api/sessions');
+}
+
 export interface EduCloudYear { academic_year_id: number; academic_year: string; }
 export interface EduCloudLevel { level_id: number; level_name: string; level_name_short: string; }
 export interface EduCloudRoom { class_room_id: number; room_num: string; }

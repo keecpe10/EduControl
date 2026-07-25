@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Users, UserPlus, Trash2, RefreshCw, Search, AlertCircle, CheckCircle2, X, Ban } from 'lucide-react';
+import { Users, UserPlus, Trash2, RefreshCw, Search, AlertCircle, CheckCircle2, X, Ban, LogIn } from 'lucide-react';
 import {
   listStudents, addStudent, deleteStudent, deleteInactiveStudents, syncStudents,
   getEduCloudYears, getEduCloudLevels, getEduCloudRooms,
   type StudentRow, type EduCloudYear, type EduCloudLevel, type EduCloudRoom,
 } from '../lib/api';
 
-const StudentsPanel = () => {
+const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean; onToggleLogin: (v: boolean) => void }) => {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -146,6 +146,23 @@ const StudentsPanel = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* สวิตช์ระบบล็อกอินนักเรียน */}
+      <div className="glass" style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <LogIn size={16} color={loginEnabled ? 'var(--blue)' : 'var(--text-secondary)'} />
+          <div>
+            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>ระบบล็อกอินนักเรียน</div>
+            <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+              {loginEnabled ? 'เปิดอยู่ — ครูสั่งให้นักเรียนล็อกอินเข้าใช้เครื่องได้' : 'ปิดอยู่ — นักเรียนใช้เครื่องได้โดยไม่ต้องล็อกอิน'}
+            </div>
+          </div>
+        </div>
+        <label className="toggle">
+          <input type="checkbox" checked={loginEnabled} onChange={() => onToggleLogin(!loginEnabled)} />
+          <span className="toggle-slider" />
+        </label>
+      </div>
+
       {/* แถบเครื่องมือ */}
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
         <div className="input-wrapper" style={{ flex: 1, minWidth: '200px' }}>

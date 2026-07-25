@@ -4,11 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   Monitor, LayoutGrid, Shield, Power, Eye, RotateCcw, Lock, LockOpen,
   MessageSquare, Usb, Terminal, Activity, Settings, Globe, Send,
-  Maximize2, LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download,
+  Maximize2, LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download, History,
 } from 'lucide-react';
 import RemoteViewModal from '../components/RemoteViewModal';
 import StudentsPanel from '../components/StudentsPanel';
-import { SOCKET_URL, getToken, getUser, logout, getLatestAgentVersion } from '../lib/api';
+import HistoryPanel from '../components/HistoryPanel';
+import { SOCKET_URL, getToken, getUser, logout, getLatestAgentVersion, getSettings, updateSettings } from '../lib/api';
 
 interface ComputerData {
   mac_address: string;
@@ -29,7 +30,7 @@ interface Policy {
 }
 
 // ─── Computer Card ─────────────────────────────────────────────────────────────
-const ComputerCard = ({ data, onCommand, latestVersion }: { data: ComputerData; onCommand: (mac: string, cmd: string) => void; latestVersion: string | null }) => {
+const ComputerCard = ({ data, onCommand, latestVersion, loginEnabled }: { data: ComputerData; onCommand: (mac: string, cmd: string) => void; latestVersion: string | null; loginEnabled: boolean }) => {
   const cpuColor = data.cpu > 80 ? 'progress-red' : data.cpu > 50 ? 'progress-amber' : 'progress-blue';
   const outdated = !!latestVersion && data.version !== latestVersion;
 
@@ -96,7 +97,7 @@ const ComputerCard = ({ data, onCommand, latestVersion }: { data: ComputerData; 
       {/* Actions */}
       <div style={{ display: 'flex', gap: '4px', paddingTop: '10px', borderTop: '1px solid var(--border)' }}>
         {[
-          { cmd: 'login_screen', icon: <LogIn size={14} />, color: 'var(--blue)', label: 'เปิดหน้าล็อกอิน' },
+          ...(loginEnabled ? [{ cmd: 'login_screen', icon: <LogIn size={14} />, color: 'var(--blue)', label: 'เปิดหน้าล็อกอิน' }] : []),
           { cmd: 'live_view', icon: <Eye size={14} />, color: 'var(--purple)', label: 'ดูหน้าจอสด' },
           { cmd: 'lock', icon: <Lock size={14} />, color: 'var(--blue)', label: 'ล็อกหน้าจอ' },
           { cmd: 'unlock', icon: <LockOpen size={14} />, color: 'var(--green)', label: 'ปลดล็อก' },
@@ -129,6 +130,7 @@ const Sidebar = ({ activeTab, setActiveTab, onLogout, userName }: {
     { id: 'computers', icon: <LayoutGrid size={16} />, label: 'เครื่องคอมพิวเตอร์' },
     { id: 'share', icon: <MonitorUp size={16} />, label: 'แชร์หน้าจอครู' },
     { id: 'students', icon: <Users size={16} />, label: 'จัดการนักเรียน' },
+    { id: 'history', icon: <History size={16} />, label: 'ประวัติการใช้งาน' },
     { id: 'browser', icon: <Globe size={16} />, label: 'ควบคุมเบราว์เซอร์' },
     { id: 'policies', icon: <Shield size={16} />, label: 'นโยบายความปลอดภัย' },
   ];
@@ -325,6 +327,7 @@ const Dashboard = () => {
   const [activeTab, setActiveTab] = useState('computers');
   const [sharing, setSharing] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [loginEnabled, setLoginEnabled] = useState(true);
   const streamRef = useRef<MediaStream | null>(null);
   const shareIntervalRef = useRef<number | null>(null);
   const navigate = useNavigate();
@@ -332,7 +335,13 @@ const Dashboard = () => {
 
   useEffect(() => {
     getLatestAgentVersion().then(r => setLatestVersion(r.version)).catch(() => {});
+    getSettings().then(s => setLoginEnabled(s.login_enabled)).catch(() => {});
   }, []);
+
+  const toggleLogin = (v: boolean) => {
+    setLoginEnabled(v);
+    updateSettings({ login_enabled: v }).catch(() => setLoginEnabled(!v));
+  };
 
   useEffect(() => {
     const s = io(SOCKET_URL, { auth: { token: getToken() } });
@@ -478,6 +487,7 @@ const Dashboard = () => {
               {activeTab === 'computers' ? 'ภาพรวมห้องเรียน'
                 : activeTab === 'share' ? 'แชร์หน้าจอครู'
                 : activeTab === 'students' ? 'จัดการนักเรียน'
+                : activeTab === 'history' ? 'ประวัติการใช้งาน'
                 : activeTab === 'browser' ? 'ควบคุมเบราว์เซอร์'
                 : 'นโยบายความปลอดภัย'}
             </div>
@@ -499,9 +509,11 @@ const Dashboard = () => {
 
           {activeTab === 'computers' && onlineCount > 0 && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <button className="btn btn-primary btn-sm" onClick={() => broadcast('login_screen')}>
-                <LogIn size={13} /> เรียกให้ล็อกอินทั้งหมด
-              </button>
+              {loginEnabled && (
+                <button className="btn btn-primary btn-sm" onClick={() => broadcast('login_screen')}>
+                  <LogIn size={13} /> เรียกให้ล็อกอินทั้งหมด
+                </button>
+              )}
               <button className="btn btn-ghost btn-sm" onClick={() => broadcast('lock')}>
                 <Lock size={13} /> ล็อกทั้งหมด
               </button>
@@ -526,7 +538,7 @@ const Dashboard = () => {
           onlineCount > 0 ? (
             <div className="computer-grid stagger">
               {online.map(pc => (
-                <ComputerCard key={pc.mac_address} data={pc} onCommand={handleCommand} latestVersion={latestVersion} />
+                <ComputerCard key={pc.mac_address} data={pc} onCommand={handleCommand} latestVersion={latestVersion} loginEnabled={loginEnabled} />
               ))}
             </div>
           ) : (
@@ -543,7 +555,14 @@ const Dashboard = () => {
         {/* Students Tab */}
         {activeTab === 'students' && (
           <div className="animate-in" style={{ maxWidth: '860px' }}>
-            <StudentsPanel />
+            <StudentsPanel loginEnabled={loginEnabled} onToggleLogin={toggleLogin} />
+          </div>
+        )}
+
+        {/* History Tab */}
+        {activeTab === 'history' && (
+          <div className="animate-in" style={{ maxWidth: '900px' }}>
+            <HistoryPanel />
           </div>
         )}
 

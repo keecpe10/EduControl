@@ -275,7 +275,13 @@ def _teacher_only(handler):
 @socketio.on('execute_command')
 @_teacher_only
 def handle_execute_command(data):
-    # data: {target: 'all'|<mac>, command: 'shutdown'|'restart'|'lock'|'unlock', message?}
+    # data: {target: 'all'|<mac>, command: 'shutdown'|'restart'|'lock'|'unlock'|'login_screen', message?}
+    # ถ้าปิดระบบล็อกอินไว้ ไม่ต้องส่งคำสั่งเปิดหน้าล็อกอิน
+    if data.get('command') == 'login_screen':
+        from routes.settings import get_bool_setting
+        if not get_bool_setting('login_enabled', True):
+            print('[Socket] ข้ามคำสั่ง login_screen: ระบบล็อกอินถูกปิดอยู่')
+            return
     _route_target('execute_command', data)
 
 

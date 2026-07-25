@@ -1,0 +1,45 @@
+name: Build EduControl Server (Windows .exe)
+
+# รันเมื่อ: กดสั่งเองจากหน้า Actions หรือแก้ backend/frontend
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---- build หน้าเว็บ (React) ----
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm install
+          npm run build
+
+      # ---- แพ็ก backend + หน้าเว็บ เป็น .exe เดียว ----
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend deps + PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install pyinstaller
+
+      - name: Build EduControlServer.exe
+        run: pyinstaller --noconfirm --onefile --name EduControlServer --paths backend --add-data "frontend/dist;frontend_dist" --collect-all sqlalchemy --collect-all psycopg --collect-all psycopg_binary --hidden-import engineio.async_drivers.threading --hidden-import simple_websocket backend/app.py
+
+      - name: Upload .exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EduControlServer-exe
+          path: dist/EduControlServer.exe
+          if-no-files-found: error
