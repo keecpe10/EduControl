@@ -98,6 +98,10 @@ def connect():
         'hostname': hostname,
         'version': VERSION,
     })
+    # แจ้งสถานะ input (รวม is_admin) ให้ครูรู้ทันทีตั้งแต่ต่อสำเร็จ
+    # ไม่ต้องรอจนกว่าครูจะสั่งบล็อกครั้งแรก — connect ใหม่ยังไม่มีอะไรถูกบล็อก
+    # (control_active/block_manual เป็น False) จึงเป็นแค่การรายงานสถานะ ไม่เริ่มบล็อก
+    _sync_input_block()
 
 
 @sio.event
@@ -218,6 +222,14 @@ def on_input_block(data):
     print(f'[{hostname}] ครูสั่ง{"ปิด" if blocked else "เปิด"}เมาส์/คีย์บอร์ด')
     input_state.set_manual(blocked, time.time())
     _sync_input_block()
+
+
+@sio.on('input_keepalive')
+def on_input_keepalive(data):
+    # ครูส่งสัญญาณว่ายังออนไลน์อยู่ — เลื่อน watchdog ออกไป
+    # touch เฉพาะเมื่อกำลังบล็อก/ควบคุมอยู่จริง เพื่อไม่รบกวน fail-open ตอนไม่มีอะไรทำงาน
+    if input_state.control_active or input_state.block_manual:
+        input_state.touch(time.time())
 
 
 # ---- รับการแชร์หน้าจอจากครู (นักเรียนดูได้อย่างเดียว) ----

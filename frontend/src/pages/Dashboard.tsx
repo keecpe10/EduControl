@@ -334,6 +334,16 @@ const Dashboard = () => {
     return () => { s.disconnect(); };
   }, []);
 
+  // ส่ง heartbeat ให้ agent รู้ว่าครูยังออนไลน์ ระหว่างที่มีการบล็อก/ควบคุม
+  // ถ้าครูหลุด/ดับ heartbeat จะหยุด แล้ว agent จะปลดบล็อกเองภายใน 30 วิ (fail-open)
+  useEffect(() => {
+    if (!socket) return;
+    const id = window.setInterval(() => {
+      socket.emit('input_keepalive', { target: 'all' });
+    }, 10000);
+    return () => window.clearInterval(id);
+  }, [socket]);
+
   const handleCommand = async (mac: string, command: string) => {
     if (command === 'live_view') {
       setViewingComputer(mac);

@@ -70,6 +70,9 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
   const onMouseBtn = (e: React.MouseEvent, down: boolean) => {
     if (!controlling) return;
     e.preventDefault();
+    // preventDefault ข้างบนกัน focus-on-click ของเบราว์เซอร์ไปด้วย
+    // ต้อง focus คืนเอง ไม่งั้นถ้า surface หลุด focus แล้ว คีย์บอร์ดจะไม่ทำงานอีก
+    surfaceRef.current?.focus();
     const btn = e.button === 2 ? 'r' : e.button === 1 ? 'm' : 'l';
     const { x, y } = norm(e);
     send({ t: 'b', btn, down, x, y });

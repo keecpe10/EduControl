@@ -163,6 +163,8 @@ effective_block = control_active OR block_manual
 1. `disconnect` handler ใน `main.py` ปลดบล็อกทันที ครอบกรณีสะอาด ต่อยอดจาก hook เดิมที่ทำ `gui_queue.put(('close_login',))` อยู่แล้ว
 2. watchdog ใน `InputBlocker` เอง: ถ้าไม่มีการติดต่อจากครูเกิน 30 วินาที ปลดบล็อกทิ้งโดยไม่รอ socket.io
 
+Watchdog นับ "การติดต่อจากครู" จาก `_last_seen` ซึ่งไม่ได้รีเฟรชแค่ตอนเปลี่ยนสถานะ (`input_block`/`remote_control_start`) เท่านั้น — ระหว่างที่ยังบล็อก/ควบคุมอยู่ Dashboard จะยิง event `input_keepalive` (heartbeat ที่แค่ touch watchdog ไม่เปลี่ยน state ใด ๆ) ไปทุก 10 วินาที ตราบใดที่ socket ยังเชื่อมต่ออยู่ จึงทำให้การบล็อกค้างไว้ยืนระยะได้ตามปกติแม้ครูจะไม่ได้ขยับเมาส์/พิมพ์เลย และปลดออกก็ต่อเมื่อ heartbeat หยุดจริง (ครูดับ/หลุด) ภายใน 30 วินาที หรือปลดทันทีเมื่อ disconnect แบบสะอาดตามข้อ 1
+
 ### กรณีอื่น
 
 | สถานการณ์ | การรับมือ |

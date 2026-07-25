@@ -372,6 +372,13 @@ def handle_input_block(data):
     _route_target('input_block', data)
 
 
+@socketio.on('input_keepalive')
+@_teacher_only
+def handle_input_keepalive(data):
+    # data: {target: 'all'} — สัญญาณ heartbeat จากครูไปยัง agent ที่กำลังถูกบล็อก/ควบคุม
+    _route_target('input_keepalive', data)
+
+
 @socketio.on('input_state')
 def handle_input_state(data):
     """agent รายงานสถานะกลับ — ส่งต่อให้ครูทุกคนเห็น"""

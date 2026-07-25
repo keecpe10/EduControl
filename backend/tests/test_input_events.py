@@ -66,6 +66,21 @@ def test_control_start_stop_are_routed_for_teacher(routed):
     assert [e for e, _ in routed] == ['remote_control_start', 'remote_control_stop']
 
 
+def test_client_without_token_cannot_send_keepalive(routed):
+    """คนที่ไม่ได้ยืนยันตัวตนเป็นครู ต้องส่ง heartbeat ไปกันไม่ให้ agent ปลดบล็อกไม่ได้"""
+    c = appmod.socketio.test_client(appmod.app)
+    c.emit('input_keepalive', {'target': 'all'})
+    c.disconnect()
+    assert routed == []
+
+
+def test_teacher_keepalive_is_routed(routed):
+    c = appmod.socketio.test_client(appmod.app, auth={'token': _teacher_token()})
+    c.emit('input_keepalive', {'target': 'all'})
+    c.disconnect()
+    assert routed == [('input_keepalive', {'target': 'all'})]
+
+
 def test_input_state_is_relayed_to_teachers():
     """agent รายงานสถานะกลับ -> ครูที่ต่ออยู่ต้องได้รับ"""
     teacher = appmod.socketio.test_client(appmod.app, auth={'token': _teacher_token()})
