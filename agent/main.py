@@ -83,6 +83,9 @@ def on_execute_command(data):
     elif cmd == 'login_screen':
         # ครูสั่งเปิดหน้าล็อกอินให้นักเรียนเข้าใช้งาน
         gui_queue.put(('show_login',))
+    elif cmd == 'close_login_screen':
+        # ครูยกเลิกการเรียกให้ล็อกอิน → ปิดหน้าล็อกอินที่เปิดค้างอยู่
+        gui_queue.put(('close_login',))
 
 
 @sio.on('browser_open')

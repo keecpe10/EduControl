@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Monitor, LayoutGrid, Shield, Power, Eye, RotateCcw, Lock, LockOpen,
   MessageSquare, Usb, Terminal, Activity, Settings, Globe, Send,
-  Maximize2, LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download, History,
+  Maximize2, LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download, History, Ban,
 } from 'lucide-react';
 import RemoteViewModal from '../components/RemoteViewModal';
 import StudentsPanel from '../components/StudentsPanel';
@@ -334,7 +334,11 @@ const Dashboard = () => {
   const user = getUser();
 
   useEffect(() => {
-    getLatestAgentVersion().then(r => setLatestVersion(r.version)).catch(() => {});
+    // แสดงปุ่มอัปเดตเฉพาะเมื่อมีไฟล์ .exe พร้อมดาวน์โหลดจริง
+    // (ถ้ามีแต่ version.txt ปุ่มจะกดแล้วโหลดไม่ได้)
+    getLatestAgentVersion()
+      .then(r => setLatestVersion(r.exe_ready ? r.version : null))
+      .catch(() => {});
     getSettings().then(s => setLoginEnabled(s.login_enabled)).catch(() => {});
   }, []);
 
@@ -510,9 +514,14 @@ const Dashboard = () => {
           {activeTab === 'computers' && onlineCount > 0 && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               {loginEnabled && (
-                <button className="btn btn-primary btn-sm" onClick={() => broadcast('login_screen')}>
-                  <LogIn size={13} /> เรียกให้ล็อกอินทั้งหมด
-                </button>
+                <>
+                  <button className="btn btn-primary btn-sm" onClick={() => broadcast('login_screen')}>
+                    <LogIn size={13} /> เรียกให้ล็อกอินทั้งหมด
+                  </button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => broadcast('close_login_screen')}>
+                    <Ban size={13} /> ยกเลิกการเรียกล็อกอิน
+                  </button>
+                </>
               )}
               <button className="btn btn-ghost btn-sm" onClick={() => broadcast('lock')}>
                 <Lock size={13} /> ล็อกทั้งหมด
