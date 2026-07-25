@@ -108,9 +108,7 @@ def disconnect():
     gui_queue.put(('close_login',))
     # Fail-open: ปลดบล็อกเมาส์/คีย์บอร์ดทันที ไม่ปล่อยให้เครื่องใช้ไม่ได้
     input_state.clear()
-    if blocker.is_blocked:
-        blocker.stop()
-    gui_queue.put(('input_banner_hide',))
+    _sync_input_block()
 
 
 @sio.on('execute_command')
