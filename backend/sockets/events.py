@@ -341,3 +341,43 @@ def handle_teacher_frame(data):
 @_teacher_only
 def handle_teacher_share_stop(data):
     socketio.emit('teacher_screen_share_stop', {}, room='agents')
+
+
+# ---- ควบคุมเมาส์/คีย์บอร์ดเครื่องนักเรียน ----
+@socketio.on('remote_control_start')
+@_teacher_only
+def handle_remote_control_start(data):
+    # data: {target: <mac>}
+    _route_target('remote_control_start', data)
+
+
+@socketio.on('remote_control_stop')
+@_teacher_only
+def handle_remote_control_stop(data):
+    # data: {target: <mac>}
+    _route_target('remote_control_stop', data)
+
+
+@socketio.on('remote_input')
+@_teacher_only
+def handle_remote_input(data):
+    # data: {target: <mac>, t: 'm'|'b'|'s'|'k'|'txt', ...}
+    _route_target('remote_input', data)
+
+
+@socketio.on('input_block')
+@_teacher_only
+def handle_input_block(data):
+    # data: {target: 'all'|<mac>, blocked: bool}
+    _route_target('input_block', data)
+
+
+@socketio.on('input_state')
+def handle_input_state(data):
+    """agent รายงานสถานะกลับ — ส่งต่อให้ครูทุกคนเห็น"""
+    socketio.emit('input_state', {
+        'mac_address': data.get('mac_address'),
+        'control': bool(data.get('control')),
+        'blocked': bool(data.get('blocked')),
+        'is_admin': bool(data.get('is_admin')),
+    }, room='teachers')
