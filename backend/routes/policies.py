@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, request
-from models import Policy, WebsitePreset
+from models import Policy
 from extensions import db, socketio
 
 policies_bp = Blueprint('policies', __name__)
@@ -33,15 +33,3 @@ def global_policy():
     }, room='agents')
 
     return jsonify({"message": "Global policy updated successfully"})
-
-
-@policies_bp.route('/presets', methods=['GET'])
-def get_presets():
-    presets = WebsitePreset.query.all()
-    if not presets:
-        return jsonify([
-            {"id": 1, "name": "Google Classroom", "url": "https://classroom.google.com"},
-            {"id": 2, "name": "Kahoot", "url": "https://kahoot.it"},
-            {"id": 3, "name": "Code.org", "url": "https://code.org"},
-        ])
-    return jsonify([{"id": p.id, "name": p.name, "url": p.url} for p in presets])

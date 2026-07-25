@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Users, UserPlus, Trash2, RefreshCw, Search, AlertCircle, CheckCircle2, X, Ban, LogIn } from 'lucide-react';
 import {
-  listStudents, addStudent, deleteStudent, deleteInactiveStudents, syncStudents,
+  listStudents, addStudent, deleteStudent, deleteInactiveStudents, deleteAllStudents, syncStudents,
   getEduCloudYears, getEduCloudLevels, getEduCloudRooms,
   type StudentRow, type EduCloudYear, type EduCloudLevel, type EduCloudRoom,
 } from '../lib/api';
+import { useDialog } from './DialogProvider';
 
 const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean; onToggleLogin: (v: boolean) => void }) => {
   const [students, setStudents] = useState<StudentRow[]>([]);
@@ -12,7 +13,10 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [query, setQuery] = useState('');
+  const [filterLevel, setFilterLevel] = useState('');
+  const [filterRoom, setFilterRoom] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const dialog = useDialog();
 
   // ฟอร์มเพิ่มนักเรียน
   const [form, setForm] = useState({ student_id: '', first_name: '', last_name: '', birthdate: '', classroom: '' });
@@ -111,7 +115,13 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
   };
 
   const handleDeleteInactive = async () => {
-    if (!window.confirm(`ลบนักเรียนที่ปิดใช้งาน ${inactiveCount} คนออกถาวร?`)) return;
+    const ok = await dialog.confirm({
+      title: 'ลบนักเรียนที่ปิดใช้งาน',
+      message: `ลบนักเรียนที่ปิดใช้งาน ${inactiveCount} คนออกจากฐานข้อมูลถาวร? การลบนี้กู้คืนไม่ได้`,
+      confirmText: 'ลบถาวร',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       const r = await deleteInactiveStudents();
       setMsg({ type: 'ok', text: r.message });
@@ -121,8 +131,38 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
     }
   };
 
+  const handleDeleteAll = async () => {
+    // ลบข้อมูลจำนวนมากและกู้คืนไม่ได้ → ให้พิมพ์ข้อความยืนยันก่อน กันคลิกพลาด
+    const CONFIRM_WORD = 'ลบทั้งหมด';
+    const typed = await dialog.prompt({
+      title: 'ลบนักเรียนทั้งหมด',
+      message: `จะลบนักเรียนทั้งหมด ${students.length} คน พร้อมประวัติการเข้าใช้งาน ออกจากฐานข้อมูลถาวร — กู้คืนไม่ได้\n\nพิมพ์ "${CONFIRM_WORD}" เพื่อยืนยัน`,
+      placeholder: CONFIRM_WORD,
+      confirmText: 'ลบทั้งหมด',
+      tone: 'danger',
+    });
+    if (typed === null) return; // ยกเลิก
+    if (typed.trim() !== CONFIRM_WORD) {
+      setMsg({ type: 'err', text: 'ข้อความยืนยันไม่ถูกต้อง — ยกเลิกการลบแล้ว' });
+      return;
+    }
+    try {
+      const r = await deleteAllStudents();
+      setMsg({ type: 'ok', text: r.message });
+      await load();
+    } catch (e) {
+      setMsg({ type: 'err', text: e instanceof Error ? e.message : 'ลบไม่สำเร็จ' });
+    }
+  };
+
   const handleDelete = async (s: StudentRow) => {
-    if (!window.confirm(`ลบ ${s.first_name} ${s.last_name} (${s.student_id})?`)) return;
+    const ok = await dialog.confirm({
+      title: 'ลบนักเรียน',
+      message: `ลบ ${s.first_name} ${s.last_name} (รหัส ${s.student_id}) ออกจากระบบ?`,
+      confirmText: 'ลบ',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await deleteStudent(s.id);
       await load();
@@ -131,7 +171,49 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
     }
   };
 
+  // ---- ตัวกรองตามชั้น/ห้อง ----
+  // ห้องเก็บเป็นสตริงเดียว เช่น "ป.6/1" → แยกเป็นชั้น "ป.6" + ห้อง "1"
+  const splitClassroom = (name: string | null) => {
+    if (!name) return { level: '', room: '' };
+    const i = name.lastIndexOf('/');
+    return i === -1
+      ? { level: name, room: '' }
+      : { level: name.slice(0, i), room: name.slice(i + 1) };
+  };
+
+  // เรียงแบบธรรมชาติ: ป.2 มาก่อน ป.10 และเรียงภาษาไทยถูกต้อง
+  const natural = (a: string, b: string) => a.localeCompare(b, 'th', { numeric: true });
+
+  // เรียงชั้นตามลำดับการศึกษาไทย: อนุบาล → ประถม → มัธยม
+  const LEVEL_ORDER = ['อ.', 'ป.', 'ม.'];
+  const levelRank = (s: string) => {
+    const i = LEVEL_ORDER.findIndex(p => s.startsWith(p));
+    return i === -1 ? LEVEL_ORDER.length : i;
+  };
+  const byLevel = (a: string, b: string) => levelRank(a) - levelRank(b) || natural(a, b);
+
+  const levelOptions = [...new Set(
+    students.map(s => splitClassroom(s.classroom).level).filter(Boolean)
+  )].sort(byLevel);
+
+  // ห้องจะแสดงเฉพาะห้องที่มีอยู่จริงในชั้นที่เลือก
+  const roomOptions = [...new Set(
+    students
+      .filter(s => !filterLevel || splitClassroom(s.classroom).level === filterLevel)
+      .map(s => splitClassroom(s.classroom).room)
+      .filter(Boolean)
+  )].sort(natural);
+
+  const onFilterLevelChange = (v: string) => {
+    setFilterLevel(v);
+    setFilterRoom(''); // เปลี่ยนชั้นแล้วรีเซ็ตห้อง (ห้องผูกกับชั้น)
+  };
+
   const filtered = students.filter(s => {
+    const { level, room } = splitClassroom(s.classroom);
+    if (filterLevel && level !== filterLevel) return false;
+    if (filterRoom && room !== filterRoom) return false;
+
     const q = query.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -140,6 +222,8 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
       (s.classroom || '').toLowerCase().includes(q)
     );
   });
+
+  const isFiltered = !!(filterLevel || filterRoom || query.trim());
 
   const th: React.CSSProperties = { textAlign: 'left', padding: '10px 12px', fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, letterSpacing: '0.04em', borderBottom: '1px solid var(--border)', textTransform: 'uppercase' };
   const td: React.CSSProperties = { padding: '10px 12px', fontSize: '13px', color: 'var(--text-primary)', borderBottom: '1px solid var(--border)' };
@@ -163,12 +247,31 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
         </label>
       </div>
 
-      {/* แถบเครื่องมือ */}
+      {/* แถบค้นหา + กรองตามชั้น/ห้อง */}
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
         <div className="input-wrapper" style={{ flex: 1, minWidth: '200px' }}>
           <Search size={15} className="input-icon" />
           <input className="input input-with-icon" placeholder="ค้นหา รหัส / ชื่อ / ห้อง" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
+        <select className="input" value={filterLevel} onChange={e => onFilterLevelChange(e.target.value)}
+          style={{ width: 'auto', minWidth: '130px', fontSize: '13px' }}>
+          <option value="">ทุกชั้น</option>
+          {levelOptions.map(l => <option key={l} value={l}>{l}</option>)}
+        </select>
+        <select className="input" value={filterRoom} onChange={e => setFilterRoom(e.target.value)}
+          style={{ width: 'auto', minWidth: '120px', fontSize: '13px' }}>
+          <option value="">ทุกห้อง</option>
+          {roomOptions.map(r => <option key={r} value={r}>ห้อง {r}</option>)}
+        </select>
+        {isFiltered && (
+          <button className="btn btn-ghost btn-sm" onClick={() => { setQuery(''); setFilterLevel(''); setFilterRoom(''); }}>
+            <X size={13} /> ล้างตัวกรอง
+          </button>
+        )}
+      </div>
+
+      {/* แถบเครื่องมือ */}
+      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
         <button className="btn btn-primary btn-sm" onClick={() => setShowForm(v => !v)}>
           <UserPlus size={14} /> เพิ่มนักเรียน
         </button>
@@ -178,6 +281,16 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
         {inactiveCount > 0 && (
           <button className="btn btn-danger btn-sm" onClick={handleDeleteInactive} title="ลบนักเรียนที่ปิดใช้งานออกถาวร">
             <Trash2 size={14} /> ลบที่ปิดใช้งาน ({inactiveCount})
+          </button>
+        )}
+        {students.length > 0 && (
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={handleDeleteAll}
+            title="ลบนักเรียนทั้งหมดออกจากฐานข้อมูล"
+            style={{ marginLeft: 'auto', color: 'var(--red)', borderColor: 'rgba(220,38,38,0.25)' }}
+          >
+            <Trash2 size={14} /> ลบทั้งหมด
           </button>
         )}
       </div>
@@ -293,8 +406,17 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
         ) : filtered.length === 0 ? (
           <div className="empty-state" style={{ border: 'none' }}>
             <Users size={36} color="var(--text-muted)" />
-            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>ยังไม่มีนักเรียน</div>
-            <div style={{ fontSize: '13px' }}>กด "เพิ่มนักเรียน" หรือ "ซิงค์จาก EduCloud" เพื่อเริ่มต้น</div>
+            {isFiltered ? (
+              <>
+                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>ไม่พบนักเรียนตามเงื่อนไข</div>
+                <div style={{ fontSize: '13px' }}>ลองเปลี่ยนคำค้นหา หรือกด "ล้างตัวกรอง"</div>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>ยังไม่มีนักเรียน</div>
+                <div style={{ fontSize: '13px' }}>กด "เพิ่มนักเรียน" หรือ "ซิงค์จาก EduCloud" เพื่อเริ่มต้น</div>
+              </>
+            )}
           </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -336,7 +458,10 @@ const StudentsPanel = ({ loginEnabled, onToggleLogin }: { loginEnabled: boolean;
       </div>
 
       <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-        ทั้งหมด {students.length} คน · รหัสผ่านนักเรียน = วันเดือนปีเกิด (ววดดปปปป พ.ศ.)
+        {isFiltered
+          ? `แสดง ${filtered.length} จากทั้งหมด ${students.length} คน`
+          : `ทั้งหมด ${students.length} คน`}
+        {' · '}รหัสผ่านนักเรียน = วันเดือนปีเกิด (ววดดปปปป พ.ศ.)
       </div>
     </div>
   );

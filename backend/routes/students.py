@@ -116,6 +116,17 @@ def delete_student(pk):
     return jsonify({'message': 'ลบนักเรียนแล้ว'})
 
 
+@students_bp.route('/all', methods=['DELETE'])
+@require_teacher
+def delete_all_students():
+    """ลบนักเรียนทั้งหมด + ประวัติการเข้าใช้งานที่ผูกไว้ (bulk เพื่อความเร็ว)"""
+    total = Student.query.count()
+    ComputerSession.query.delete(synchronize_session=False)
+    Student.query.delete(synchronize_session=False)
+    db.session.commit()
+    return jsonify({'message': f'ลบนักเรียนทั้งหมด {total} คนแล้ว', 'deleted': total})
+
+
 @students_bp.route('/inactive', methods=['DELETE'])
 @require_teacher
 def delete_inactive_students():

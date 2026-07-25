@@ -3,12 +3,14 @@ import { io, Socket } from 'socket.io-client';
 import { useNavigate } from 'react-router-dom';
 import {
   Monitor, LayoutGrid, Shield, Power, Eye, RotateCcw, Lock, LockOpen,
-  MessageSquare, Usb, Terminal, Activity, Settings, Globe, Send,
-  Maximize2, LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download, History, Ban,
+  MessageSquare, Usb, Terminal, Activity, Settings, Globe,
+  LogOut, MonitorOff, ScreenShare, ScreenShareOff, MonitorUp, LogIn, Users, Download, History, Ban,
 } from 'lucide-react';
 import RemoteViewModal from '../components/RemoteViewModal';
 import StudentsPanel from '../components/StudentsPanel';
 import HistoryPanel from '../components/HistoryPanel';
+import BrowserPanel from '../components/BrowserPanel';
+import { useDialog } from '../components/DialogProvider';
 import { SOCKET_URL, getToken, getUser, logout, getLatestAgentVersion, getSettings, updateSettings } from '../lib/api';
 
 interface ComputerData {
@@ -169,72 +171,6 @@ const Sidebar = ({ activeTab, setActiveTab, onLogout, userName }: {
   );
 };
 
-// ─── Browser Panel ────────────────────────────────────────────────────────────
-const BrowserPanel = ({ socket }: { socket: Socket | null }) => {
-  const [url, setUrl] = useState('');
-  const [browser, setBrowser] = useState('chrome');
-  const [fullscreen, setFullscreen] = useState(false);
-  const presets = [
-    { name: 'Kahoot', url: 'https://kahoot.it' },
-    { name: 'Code.org', url: 'https://code.org' },
-    { name: 'Classroom', url: 'https://classroom.google.com' },
-    { name: 'Desmos', url: 'https://desmos.com' },
-  ];
-
-  const handleSend = () => {
-    if (url && socket) socket.emit('browser_open', { target: 'all', url, browser, fullscreen });
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div className="glass" style={{ padding: '20px' }}>
-        <div className="panel-header">
-          <Globe size={15} color="var(--green)" />
-          <span className="panel-title">ควบคุมเบราว์เซอร์ (ส่งทุกเครื่อง)</span>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div>
-            <label style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px', letterSpacing: '0.04em' }}>URL ปลายทาง</label>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <input className="input" placeholder="https://..." value={url} onChange={e => setUrl(e.target.value)} style={{ flex: 1 }} />
-              <button className="btn btn-success btn-sm" onClick={handleSend} style={{ flexShrink: 0 }}>
-                <Send size={13} /> เปิด
-              </button>
-            </div>
-          </div>
-          <div>
-            <label style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'block', marginBottom: '8px', letterSpacing: '0.04em' }}>เว็บที่ใช้บ่อย</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {presets.map(p => (
-                <button key={p.name} className="btn btn-ghost btn-sm" onClick={() => setUrl(p.url)} style={{ fontSize: '12px' }}>
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid var(--border)' }}>
-            <div>
-              <label style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px', letterSpacing: '0.04em' }}>เบราว์เซอร์</label>
-              <select className="input" value={browser} onChange={e => setBrowser(e.target.value)} style={{ fontSize: '13px' }}>
-                <option value="chrome">Google Chrome</option>
-                <option value="edge">Microsoft Edge</option>
-                <option value="brave">Brave</option>
-              </select>
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)', marginTop: '18px' }}>
-              <label className="toggle">
-                <input type="checkbox" checked={fullscreen} onChange={() => setFullscreen(!fullscreen)} />
-                <span className="toggle-slider" />
-              </label>
-              <Maximize2 size={13} /> เต็มจอ
-            </label>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 // ─── Policy Panel ─────────────────────────────────────────────────────────────
 const PolicyPanel = ({ socket }: { socket: Socket | null }) => {
   const [policies, setPolicies] = useState<Policy>({
@@ -331,6 +267,7 @@ const Dashboard = () => {
   const streamRef = useRef<MediaStream | null>(null);
   const shareIntervalRef = useRef<number | null>(null);
   const navigate = useNavigate();
+  const dialog = useDialog();
   const user = getUser();
 
   useEffect(() => {
@@ -377,25 +314,43 @@ const Dashboard = () => {
     return () => { s.disconnect(); };
   }, []);
 
-  const handleCommand = (mac: string, command: string) => {
+  const handleCommand = async (mac: string, command: string) => {
     if (command === 'live_view') {
       setViewingComputer(mac);
       return;
     }
     if (!socket) return;
+    const name = computers[mac]?.hostname || mac;
+
     if (command === 'agent_update') {
-      if (window.confirm('อัปเดต agent เครื่องนี้เป็นเวอร์ชันล่าสุด?')) {
-        socket.emit('agent_update', { target: mac, version: latestVersion });
-      }
+      const ok = await dialog.confirm({
+        title: 'อัปเดต Agent',
+        message: `อัปเดต agent ของ ${name} เป็นเวอร์ชันล่าสุด? เครื่องจะรีสตาร์ท agent`,
+        confirmText: 'อัปเดต',
+      });
+      if (ok) socket.emit('agent_update', { target: mac, version: latestVersion });
       return;
     }
     if (command === 'message') {
-      const msg = window.prompt('ข้อความที่จะส่งถึงนักเรียน:');
+      const msg = await dialog.prompt({
+        title: 'ส่งข้อความถึงนักเรียน',
+        message: `ข้อความจะแสดงบนหน้าจอของ ${name}`,
+        placeholder: 'พิมพ์ข้อความ...',
+        confirmText: 'ส่ง',
+      });
       if (!msg) return;
       socket.emit('execute_command', { target: mac, command: 'message', message: msg });
       return;
     }
-    if (command === 'shutdown' && !window.confirm('ยืนยันปิดเครื่องนี้?')) return;
+    if (command === 'shutdown') {
+      const ok = await dialog.confirm({
+        title: 'ปิดเครื่อง',
+        message: `ยืนยันปิดเครื่อง ${name}?`,
+        confirmText: 'ปิดเครื่อง',
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
     socket.emit('execute_command', { target: mac, command });
   };
 
@@ -472,11 +427,24 @@ const Dashboard = () => {
   const onlineCount = online.length;
   const outdatedCount = latestVersion ? online.filter(c => c.version !== latestVersion).length : 0;
 
-  const updateAllAgents = () => {
+  const updateAllAgents = async () => {
     if (!socket || !latestVersion) return;
-    if (window.confirm(`อัปเดต agent ทุกเครื่องเป็น v${latestVersion}? เครื่องนักเรียนจะรีสตาร์ท agent`)) {
-      socket.emit('agent_update', { target: 'all', version: latestVersion });
-    }
+    const ok = await dialog.confirm({
+      title: `อัปเดต Agent ทุกเครื่อง`,
+      message: `อัปเดต agent ${outdatedCount} เครื่องเป็น v${latestVersion}? เครื่องนักเรียนจะรีสตาร์ท agent`,
+      confirmText: 'อัปเดตทั้งหมด',
+    });
+    if (ok) socket.emit('agent_update', { target: 'all', version: latestVersion });
+  };
+
+  const shutdownAll = async () => {
+    const ok = await dialog.confirm({
+      title: 'ปิดเครื่องทั้งหมด',
+      message: `ยืนยันปิดเครื่องนักเรียนทั้ง ${onlineCount} เครื่อง?`,
+      confirmText: 'ปิดทั้งหมด',
+      tone: 'danger',
+    });
+    if (ok) broadcast('shutdown');
   };
 
   return (
@@ -529,7 +497,7 @@ const Dashboard = () => {
               <button className="btn btn-ghost btn-sm" onClick={() => broadcast('unlock')}>
                 <LockOpen size={13} /> ปลดล็อกทั้งหมด
               </button>
-              <button className="btn btn-danger btn-sm" onClick={() => { if (window.confirm('ยืนยันปิดทุกเครื่อง?')) broadcast('shutdown'); }}>
+              <button className="btn btn-danger btn-sm" onClick={shutdownAll}>
                 <Power size={13} /> ปิดทั้งหมด
               </button>
               {outdatedCount > 0 && (

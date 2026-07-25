@@ -62,15 +62,25 @@ def fetch_rooms(level_id):
 
 
 def _build_student_query(academic_year_id=None, level_id=None, class_room_id=None):
-    """สร้าง SQL + params ตามตัวกรองที่เลือก (ไม่เลือก = active ทั้งโรงเรียน)"""
-    params = []
-    if academic_year_id:
-        year_cond = 'sch.academic_year_id = %s'
-        params.append(academic_year_id)
-    else:
-        year_cond = 'sch.is_active = true'
+    """
+    สร้าง SQL + params ตามตัวกรองที่เลือก
 
-    where = ['sch.student_code IS NOT NULL', 's.bdate IS NOT NULL']
+    ดึงเฉพาะนักเรียนที่ "ยังศึกษาอยู่" เสมอ — ไม่ดึงคนที่จำหน่ายแล้ว โดยเช็ค 2 ชั้น:
+      1) student_school.is_active = true
+      2) ไม่มีบันทึกใน student_leaving (เผื่อกรณี is_active ไม่ได้ถูกอัปเดต)
+    """
+    params = []
+    # เงื่อนไขบน JOIN ของ student_school
+    join_conds = ['sch.is_active = true']
+    if academic_year_id:
+        join_conds.append('sch.academic_year_id = %s')
+        params.append(academic_year_id)
+
+    where = [
+        'sch.student_code IS NOT NULL',
+        's.bdate IS NOT NULL',
+        'sl.leaving_id IS NULL',  # ไม่มีบันทึกการจำหน่าย
+    ]
     if level_id:
         where.append('cr.level_id = %s')
         params.append(level_id)
@@ -83,7 +93,9 @@ def _build_student_query(academic_year_id=None, level_id=None, class_room_id=Non
                l.level_name_short, cr.room_num
         FROM public.students s
         JOIN student_school sch
-             ON sch.student_id = s.student_id AND {year_cond}
+             ON sch.student_id = s.student_id AND {' AND '.join(join_conds)}
+        LEFT JOIN student_leaving sl
+             ON sl.student_school_id = sch.student_school_id
         LEFT JOIN student_class_room scr
              ON scr.student_id = s.student_id AND scr.academic_year_id = sch.academic_year_id
         LEFT JOIN class_room cr ON cr.class_room_id = scr.class_room_id

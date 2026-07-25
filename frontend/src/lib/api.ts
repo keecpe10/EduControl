@@ -44,13 +44,28 @@ export function logout() {
   localStorage.removeItem(USER_KEY);
 }
 
+// แปลง response เป็น JSON — ถ้าเซิร์ฟเวอร์ตอบมาไม่ใช่ JSON (เช่น ตกไปที่ index.html
+// เพราะยังไม่มี route นั้น) ให้โยน error ที่อ่านรู้เรื่อง แทนที่จะคืน {} เงียบ ๆ
+// ซึ่งทำให้โค้ดที่คาดว่าได้ array ไปเรียก .map() แล้วหน้าเว็บพังทั้งหน้า
+async function parseJson(res: Response, path: string) {
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    if (res.ok) {
+      throw new Error(`เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON ที่ ${path} — อาจต้องรีสตาร์ทเซิร์ฟเวอร์`);
+    }
+    return {};
+  }
+}
+
 async function postJson(path: string, body: unknown) {
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await parseJson(res, path);
   if (!res.ok) {
     throw new Error(data.message || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
   }
@@ -75,7 +90,7 @@ async function authedFetch(path: string, opts: RequestInit = {}) {
       ...(opts.headers || {}),
     },
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await parseJson(res, path);
   if (!res.ok) {
     throw new Error((data as { message?: string }).message || 'เกิดข้อผิดพลาด');
   }
@@ -111,12 +126,29 @@ export function deleteInactiveStudents(): Promise<{ message: string; deleted: nu
   return authedFetch('/api/students/inactive', { method: 'DELETE' });
 }
 
+export function deleteAllStudents(): Promise<{ message: string; deleted: number }> {
+  return authedFetch('/api/students/all', { method: 'DELETE' });
+}
+
 // ---- ตั้งค่าระบบ ----
 export function getSettings(): Promise<{ login_enabled: boolean }> {
   return authedFetch('/api/settings');
 }
 export function updateSettings(s: { login_enabled?: boolean }): Promise<{ login_enabled: boolean }> {
   return authedFetch('/api/settings', { method: 'POST', body: JSON.stringify(s) });
+}
+
+// ---- รายการเว็บที่ใช้บ่อย ----
+export interface PresetRow { id: number; name: string; url: string; }
+
+export function listPresets(): Promise<PresetRow[]> {
+  return authedFetch('/api/presets');
+}
+export function addPreset(p: { name: string; url: string }): Promise<PresetRow> {
+  return authedFetch('/api/presets', { method: 'POST', body: JSON.stringify(p) });
+}
+export function deletePreset(id: number) {
+  return authedFetch(`/api/presets/${id}`, { method: 'DELETE' });
 }
 
 // ---- ประวัติการเข้าใช้งานเครื่อง ----

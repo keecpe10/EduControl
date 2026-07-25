@@ -62,6 +62,15 @@ def _ensure_seed():
         db.session.commit()
         print('[Seed] สร้างผู้ใช้ admin เริ่มต้น (admin / password123)')
 
+    # รายการเว็บที่ใช้บ่อยเริ่มต้น (ครูแก้ไข/เพิ่ม/ลบได้จากหน้าเว็บภายหลัง)
+    from models import WebsitePreset
+    from routes.presets import DEFAULT_PRESETS
+    if WebsitePreset.query.count() == 0:
+        for name, url in DEFAULT_PRESETS:
+            db.session.add(WebsitePreset(name=name, url=url))
+        db.session.commit()
+        print(f'[Seed] เพิ่มรายการเว็บเริ่มต้น {len(DEFAULT_PRESETS)} รายการ')
+
 
 with app.app_context():
     db.create_all()
@@ -82,12 +91,14 @@ from routes.policies import policies_bp
 from routes.students import students_bp
 from routes.agent_update import agent_bp
 from routes.settings import settings_bp
+from routes.presets import presets_bp
 
 app.register_blueprint(auth_bp, url_prefix='/auth')
 app.register_blueprint(policies_bp, url_prefix='/api/policies')
 app.register_blueprint(students_bp, url_prefix='/api/students')
 app.register_blueprint(agent_bp, url_prefix='/api/agent')
 app.register_blueprint(settings_bp, url_prefix='/api')
+app.register_blueprint(presets_bp, url_prefix='/api/presets')
 
 
 # ---- เสิร์ฟหน้าเว็บ (SPA) ----
@@ -95,6 +106,11 @@ app.register_blueprint(settings_bp, url_prefix='/api')
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
 def serve_frontend(path):
+    # path ที่เป็น API แต่ไม่มี route จริง ต้องตอบ 404 แบบ JSON
+    # ห้ามตกมาที่ index.html เพราะฝั่งหน้าเว็บจะ parse ไม่ได้แล้วพังทั้งหน้า
+    # (เคสที่เจอ: เซิร์ฟเวอร์ยังไม่ได้รีสตาร์ทหลังเพิ่ม route ใหม่)
+    if path.startswith(('api/', 'auth/')):
+        return jsonify({'message': f'ไม่พบ API นี้: /{path}'}), 404
     if path and os.path.exists(os.path.join(FRONTEND_DIST, path)):
         return send_from_directory(FRONTEND_DIST, path)
     index_file = os.path.join(FRONTEND_DIST, 'index.html')
