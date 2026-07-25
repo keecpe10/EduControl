@@ -373,6 +373,12 @@ class InputBlocker:
             if not self._kb_hook or not self._mouse_hook:
                 print(f'[Block] ติดตั้ง hook ไม่สำเร็จ '
                       f'error={ctypes.get_last_error()}')
+                if self._kb_hook:
+                    user32.UnhookWindowsHookEx(self._kb_hook)
+                if self._mouse_hook:
+                    user32.UnhookWindowsHookEx(self._mouse_hook)
+                self._kb_hook = None
+                self._mouse_hook = None
                 self.is_blocked = False
                 return
         finally:
