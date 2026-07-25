@@ -89,3 +89,32 @@ def test_injector_rejects_unknown_button():
     except ValueError:
         return
     raise AssertionError('ต้องโยน ValueError เมื่อปุ่มไม่รู้จัก')
+
+
+from modules.input_control import _utf16_units
+
+
+def test_utf16_units_ascii():
+    """อักขระ ASCII ควรให้ code unit เดียว"""
+    result = _utf16_units('A')
+    assert len(result) == 1
+    assert result[0] == ord('A')
+
+
+def test_utf16_units_thai():
+    """อักขระภาษาไทยอยู่ใน BMP ควรให้ code unit เดียว
+    ค่า Unicode ของ 'ก' (Thai letter Ko Kai) คือ U+0E01"""
+    result = _utf16_units('ก')
+    assert len(result) == 1
+    assert result[0] == 0x0E01
+
+
+def test_utf16_units_emoji_surrogate_pair():
+    """emoji (non-BMP) ต้องแตกเป็น surrogate pair (2 code units)
+    😀 (U+1F600) ควรแตกเป็น high surrogate 0xD83D และ low surrogate 0xDE00"""
+    result = _utf16_units('😀')
+    assert len(result) == 2
+    # ตรวจสอบค่า code units ของ U+1F600 ในรูปแบบ UTF-16
+    # high surrogate: 0xD83D, low surrogate: 0xDE00
+    assert result[0] == 0xD83D
+    assert result[1] == 0xDE00

@@ -77,6 +77,25 @@ class InputState:
 # ใช้เป็นลายเซ็นสำรองนอกเหนือจากแฟล็ก injected ของ Windows
 EDUCONTROL_SIGNATURE = 0xED0C0001
 
+# ค่าคงที่ Input Type — ค่าแค่ integer ใช้ได้บนทุก platform
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+
+# ค่าคงที่ Mouse Event Flags — ค่าแค่ integer ใช้ได้บนทุก platform
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_MIDDLEDOWN = 0x0020
+MOUSEEVENTF_MIDDLEUP = 0x0040
+MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_ABSOLUTE = 0x8000
+
+# ค่าคงที่ Keyboard Event Flags — ค่าแค่ integer ใช้ได้บนทุก platform
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+
 if IS_WINDOWS:
     import ctypes
     from ctypes import wintypes
@@ -84,22 +103,6 @@ if IS_WINDOWS:
     user32 = ctypes.WinDLL('user32', use_last_error=True)
 
     ULONG_PTR = wintypes.WPARAM
-
-    INPUT_MOUSE = 0
-    INPUT_KEYBOARD = 1
-
-    MOUSEEVENTF_MOVE = 0x0001
-    MOUSEEVENTF_LEFTDOWN = 0x0002
-    MOUSEEVENTF_LEFTUP = 0x0004
-    MOUSEEVENTF_RIGHTDOWN = 0x0008
-    MOUSEEVENTF_RIGHTUP = 0x0010
-    MOUSEEVENTF_MIDDLEDOWN = 0x0020
-    MOUSEEVENTF_MIDDLEUP = 0x0040
-    MOUSEEVENTF_WHEEL = 0x0800
-    MOUSEEVENTF_ABSOLUTE = 0x8000
-
-    KEYEVENTF_KEYUP = 0x0002
-    KEYEVENTF_UNICODE = 0x0004
 
     class MOUSEINPUT(ctypes.Structure):
         _fields_ = [
@@ -151,9 +154,9 @@ class InputInjector:
     """
 
     _BUTTONS = {
-        'l': (0x0002, 0x0004),  # MOUSEEVENTF_LEFTDOWN / LEFTUP
-        'r': (0x0008, 0x0010),  # RIGHTDOWN / RIGHTUP
-        'm': (0x0020, 0x0040),  # MIDDLEDOWN / MIDDLEUP
+        'l': (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+        'r': (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        'm': (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
     }
 
     def move(self, nx, ny):
