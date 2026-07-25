@@ -65,3 +65,27 @@ def test_clear_resets_everything():
     assert st.should_block(now=100.0) is False
     assert st.control_active is False
     assert st.block_manual is False
+
+
+from modules.input_control import InputInjector
+
+
+def test_injector_is_safe_on_non_windows():
+    """บน macOS ต้องเรียกได้โดยไม่ระเบิด เพื่อให้ dev ต่อได้"""
+    inj = InputInjector()
+    inj.move(0.5, 0.5)
+    inj.button('l', True)
+    inj.button('l', False)
+    inj.scroll(120)
+    inj.key(0x0D, True)
+    inj.key(0x0D, False)
+    inj.type_text('สวัสดี')
+
+
+def test_injector_rejects_unknown_button():
+    inj = InputInjector()
+    try:
+        inj.button('x', True)
+    except ValueError:
+        return
+    raise AssertionError('ต้องโยน ValueError เมื่อปุ่มไม่รู้จัก')

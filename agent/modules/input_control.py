@@ -71,3 +71,148 @@ class InputState:
         if self._last_seen is None:
             return False
         return (now - self._last_seen) <= self.watchdog_seconds
+
+
+# ค่าที่ใส่ใน dwExtraInfo ของ event ที่เราสร้างเอง
+# ใช้เป็นลายเซ็นสำรองนอกเหนือจากแฟล็ก injected ของ Windows
+EDUCONTROL_SIGNATURE = 0xED0C0001
+
+if IS_WINDOWS:
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+
+    ULONG_PTR = wintypes.WPARAM
+
+    INPUT_MOUSE = 0
+    INPUT_KEYBOARD = 1
+
+    MOUSEEVENTF_MOVE = 0x0001
+    MOUSEEVENTF_LEFTDOWN = 0x0002
+    MOUSEEVENTF_LEFTUP = 0x0004
+    MOUSEEVENTF_RIGHTDOWN = 0x0008
+    MOUSEEVENTF_RIGHTUP = 0x0010
+    MOUSEEVENTF_MIDDLEDOWN = 0x0020
+    MOUSEEVENTF_MIDDLEUP = 0x0040
+    MOUSEEVENTF_WHEEL = 0x0800
+    MOUSEEVENTF_ABSOLUTE = 0x8000
+
+    KEYEVENTF_KEYUP = 0x0002
+    KEYEVENTF_UNICODE = 0x0004
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ('dx', wintypes.LONG),
+            ('dy', wintypes.LONG),
+            ('mouseData', wintypes.DWORD),
+            ('dwFlags', wintypes.DWORD),
+            ('time', wintypes.DWORD),
+            ('dwExtraInfo', ULONG_PTR),
+        ]
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ('wVk', wintypes.WORD),
+            ('wScan', wintypes.WORD),
+            ('dwFlags', wintypes.DWORD),
+            ('time', wintypes.DWORD),
+            ('dwExtraInfo', ULONG_PTR),
+        ]
+
+    class HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [
+            ('uMsg', wintypes.DWORD),
+            ('wParamL', wintypes.WORD),
+            ('wParamH', wintypes.WORD),
+        ]
+
+    class _INPUTUNION(ctypes.Union):
+        _fields_ = [('mi', MOUSEINPUT), ('ki', KEYBDINPUT), ('hi', HARDWAREINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [('type', wintypes.DWORD), ('u', _INPUTUNION)]
+
+    user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+    user32.SendInput.restype = wintypes.UINT
+
+    def _send(*inputs):
+        arr = (INPUT * len(inputs))(*inputs)
+        sent = user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
+        if sent != len(inputs):
+            print(f'[Input] SendInput ส่งได้ {sent}/{len(inputs)} '
+                  f'error={ctypes.get_last_error()}')
+
+
+class InputInjector:
+    """
+    สั่ง input เข้าเครื่อง — ไม่มี state เรียกจาก thread ไหนก็ได้
+    (SendInput เป็น thread-safe)
+    """
+
+    _BUTTONS = {
+        'l': (0x0002, 0x0004),  # MOUSEEVENTF_LEFTDOWN / LEFTUP
+        'r': (0x0008, 0x0010),  # RIGHTDOWN / RIGHTUP
+        'm': (0x0020, 0x0040),  # MIDDLEDOWN / MIDDLEUP
+    }
+
+    def move(self, nx, ny):
+        x, y = to_absolute(nx, ny)
+        if not IS_WINDOWS:
+            print(f'[Input] (mock) เลื่อนเมาส์ -> {x},{y}')
+            return
+        mi = MOUSEINPUT(x, y, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+                        0, EDUCONTROL_SIGNATURE)
+        _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=mi)))
+
+    def button(self, btn, down, nx=None, ny=None):
+        if btn not in self._BUTTONS:
+            raise ValueError(f'ปุ่มเมาส์ไม่รู้จัก: {btn}')
+        if nx is not None and ny is not None:
+            self.move(nx, ny)
+        down_flag, up_flag = self._BUTTONS[btn]
+        flag = down_flag if down else up_flag
+        if not IS_WINDOWS:
+            print(f'[Input] (mock) ปุ่ม {btn} {"กด" if down else "ปล่อย"}')
+            return
+        mi = MOUSEINPUT(0, 0, 0, flag, 0, EDUCONTROL_SIGNATURE)
+        _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=mi)))
+
+    def scroll(self, dy):
+        if not IS_WINDOWS:
+            print(f'[Input] (mock) สกอลล์ {dy}')
+            return
+        mi = MOUSEINPUT(0, 0, ctypes.c_uint32(int(dy)).value,
+                        MOUSEEVENTF_WHEEL, 0, EDUCONTROL_SIGNATURE)
+        _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=mi)))
+
+    def key(self, vk, down):
+        if not IS_WINDOWS:
+            print(f'[Input] (mock) ปุ่ม vk={vk} {"กด" if down else "ปล่อย"}')
+            return
+        flags = 0 if down else KEYEVENTF_KEYUP
+        ki = KEYBDINPUT(vk, 0, flags, 0, EDUCONTROL_SIGNATURE)
+        _send(INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=ki)))
+
+    def type_text(self, s):
+        """
+        พิมพ์ข้อความทีละอักขระด้วย KEYEVENTF_UNICODE
+
+        ต้องใช้ unicode เพราะ virtual-key code พิมพ์ภาษาไทยไม่ได้
+        อักขระนอก BMP (เช่น emoji) ถูกส่งเป็น surrogate pair อยู่แล้ว
+        เพราะ Python เก็บเป็น UTF-16 ตอนแปลงเป็น WORD
+        """
+        if not IS_WINDOWS:
+            print(f'[Input] (mock) พิมพ์: {s}')
+            return
+        for ch in s:
+            for code_unit in _utf16_units(ch):
+                for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                    ki = KEYBDINPUT(0, code_unit, flags, 0, EDUCONTROL_SIGNATURE)
+                    _send(INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=ki)))
+
+
+def _utf16_units(ch):
+    """แตกอักขระเป็น UTF-16 code unit (อักขระนอก BMP ได้ 2 ตัว)"""
+    raw = ch.encode('utf-16-le')
+    return [int.from_bytes(raw[i:i + 2], 'little') for i in range(0, len(raw), 2)]
