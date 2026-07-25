@@ -32,6 +32,7 @@ class ScreenController:
         self.login_window = None
         self.login_error_label = None
         self._login_pw_entry = None
+        self.banner_window = None
         if HAS_TK:
             try:
                 self.root = tk.Tk()
@@ -273,6 +274,38 @@ class ScreenController:
             pass
         self.root.wait_window(dlg)
         return result['value']
+
+    # ---- BANNER (แจ้งนักเรียนว่ากำลังถูกควบคุม/บล็อก) ----
+    def show_input_banner(self, text):
+        """แถบเล็ก ๆ กลางบนจอ ไม่มีขอบ topmost — เรียกผ่าน gui_queue เท่านั้น"""
+        if not self.available:
+            print(f'[Banner] (mock) {text}')
+            return
+        if self.banner_window is not None:
+            for child in self.banner_window.winfo_children():
+                if isinstance(child, tk.Label):
+                    child.config(text=text)
+            return
+
+        win = tk.Toplevel(self.root)
+        self.banner_window = win
+        win.overrideredirect(True)
+        win.attributes('-topmost', True)
+        win.configure(bg='#dc2626')
+        tk.Label(win, text=text, bg='#dc2626', fg='white',
+                 font=('Segoe UI', 12, 'bold'), padx=20, pady=8).pack()
+        win.update_idletasks()
+        screen_w = win.winfo_screenwidth()
+        win_w = win.winfo_width()
+        win.geometry(f'+{(screen_w - win_w) // 2}+0')
+
+    def hide_input_banner(self):
+        if self.banner_window is not None:
+            try:
+                self.banner_window.destroy()
+            except Exception:
+                pass
+            self.banner_window = None
 
     # ---- MESSAGE ----
     def message(self, text):
