@@ -14,6 +14,7 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
   const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [controlling, setControlling] = useState(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const lastMoveRef = useRef(0);
 
   useEffect(() => {
@@ -46,9 +47,15 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
   };
 
   // แปลงตำแหน่งเมาส์บนภาพเป็นสัดส่วน 0-1 ของจอนักเรียน
+  // ต้องวัดจากกรอบของ <img> จริง ไม่ใช่ div ด้านนอก เพราะภาพถูกจัดกลางและอาจมีขอบว่างบน/ล่าง (letterbox)
   const norm = (e: React.MouseEvent) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    const img = imgRef.current;
+    if (!img) return { x: 0, y: 0 };
+    const r = img.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) / r.width,
+      y: (e.clientY - r.top) / r.height,
+    };
   };
 
   const onMouseMove = (e: React.MouseEvent) => {
@@ -125,7 +132,7 @@ const RemoteViewModal: React.FC<RemoteViewModalProps> = ({ macAddress, hostname,
           }}
         >
           {imageSrc ? (
-            <img src={imageSrc} alt={`${hostname} screen`} style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }} />
+            <img ref={imgRef} src={imageSrc} alt={`${hostname} screen`} style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }} />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', color: 'var(--text-secondary)' }}>
               <div className="spinner" style={{ width: 28, height: 28 }} />
