@@ -24,6 +24,7 @@ from modules.discovery import discover_server_blocking
 from modules.screen_lock import ScreenController, shutdown as sys_shutdown, restart as sys_restart
 from modules.tray import create_tray
 from modules.updater import apply_update
+from modules.input_control import InputInjector, InputBlocker, InputState, is_admin
 from settings import EXIT_PASSWORD
 from version import VERSION
 
@@ -41,6 +42,48 @@ gui_queue = queue.Queue()  # งาน GUI ที่ต้องทำบน mai
 
 # สถานะการรับหน้าจอครู (แสดงเฟรมล่าสุด บน main thread)
 share_state = {'active': False, 'frame': None, 'dirty': False}
+
+# ควบคุม/บล็อก input
+injector = InputInjector()
+blocker = InputBlocker()
+input_state = InputState()
+
+
+def _sync_input_block():
+    """ปรับการบล็อกจริงกับแถบแจ้งเตือนให้ตรงกับ InputState แล้วรายงานกลับ"""
+    want = input_state.should_block(time.time())
+    if want and not blocker.is_blocked:
+        blocker.start()
+    elif not want and blocker.is_blocked:
+        blocker.stop()
+
+    if input_state.control_active:
+        gui_queue.put(('input_banner', 'ครูกำลังควบคุมเครื่องนี้'))
+    elif input_state.block_manual:
+        gui_queue.put(('input_banner', 'ครูปิดเมาส์และคีย์บอร์ดชั่วคราว'))
+    else:
+        gui_queue.put(('input_banner_hide',))
+
+    try:
+        if sio.connected:
+            sio.emit('input_state', {
+                'mac_address': mac_address,
+                'control': input_state.control_active,
+                'blocked': blocker.is_blocked,
+                'is_admin': is_admin(),
+            })
+    except Exception:
+        pass
+
+
+def input_watchdog_loop():
+    """ปลดบล็อกเองถ้าครูเงียบเกิน 30 วินาที ไม่รอ socket.io รู้ตัว"""
+    while True:
+        time.sleep(2)
+        if blocker.is_blocked and not input_state.should_block(time.time()):
+            print('[Input] watchdog: ครูเงียบนานเกินไป ปลดบล็อก')
+            input_state.clear()
+            _sync_input_block()
 
 
 # =============================================================================
@@ -63,6 +106,11 @@ def disconnect():
     # Fail-open: ถ้าหน้าล็อกอินเปิดค้างอยู่ตอนหลุดการเชื่อมต่อ ให้ปิดทิ้ง
     # เพื่อให้นักเรียนใช้เครื่องต่อได้ (ไม่ถูกล็อกค้างเพราะครูออฟไลน์)
     gui_queue.put(('close_login',))
+    # Fail-open: ปลดบล็อกเมาส์/คีย์บอร์ดทันที ไม่ปล่อยให้เครื่องใช้ไม่ได้
+    input_state.clear()
+    if blocker.is_blocked:
+        blocker.stop()
+    gui_queue.put(('input_banner_hide',))
 
 
 @sio.on('execute_command')
@@ -127,6 +175,51 @@ def on_stop_screenshot(data):
     global streaming_screen
     print(f'[{hostname}] ครูหยุดดูหน้าจอ')
     streaming_screen = False
+
+
+# ---- ควบคุมเมาส์/คีย์บอร์ดระยะไกล ----
+@sio.on('remote_control_start')
+def on_remote_control_start(data):
+    print(f'[{hostname}] ครูเข้าควบคุมเครื่อง')
+    input_state.set_control(True, time.time())
+    _sync_input_block()
+
+
+@sio.on('remote_control_stop')
+def on_remote_control_stop(data):
+    print(f'[{hostname}] ครูออกจากโหมดควบคุม')
+    input_state.set_control(False, time.time())
+    _sync_input_block()
+
+
+@sio.on('remote_input')
+def on_remote_input(data):
+    # ไม่อยู่ในโหมดควบคุม = ทิ้ง ไม่ทำตาม
+    if not input_state.control_active:
+        return
+    input_state.touch(time.time())
+    t = data.get('t')
+    try:
+        if t == 'm':
+            injector.move(data['x'], data['y'])
+        elif t == 'b':
+            injector.button(data['btn'], data['down'], data.get('x'), data.get('y'))
+        elif t == 's':
+            injector.scroll(data['dy'])
+        elif t == 'k':
+            injector.key(data['vk'], data['down'])
+        elif t == 'txt':
+            injector.type_text(data['s'])
+    except Exception as e:
+        print(f'[Input] ทำคำสั่ง {t} ไม่สำเร็จ: {e}')
+
+
+@sio.on('input_block')
+def on_input_block(data):
+    blocked = bool(data.get('blocked'))
+    print(f'[{hostname}] ครูสั่ง{"ปิด" if blocked else "เปิด"}เมาส์/คีย์บอร์ด')
+    input_state.set_manual(blocked, time.time())
+    _sync_input_block()
 
 
 # ---- รับการแชร์หน้าจอจากครู (นักเรียนดูได้อย่างเดียว) ----
@@ -279,6 +372,10 @@ def process_gui_action(screen_ctl, action):
             screen_ctl.close_login_gate()
         else:
             screen_ctl.login_error(resp.get('message'))
+    elif kind == 'input_banner':
+        screen_ctl.show_input_banner(action[1])
+    elif kind == 'input_banner_hide':
+        screen_ctl.hide_input_banner()
     elif kind == 'exit_request':
         # นักเรียนกด "ออกจากโปรแกรม" -> ต้องใส่รหัสผ่านให้ถูกก่อน
         pw = screen_ctl.ask_password()
@@ -317,6 +414,7 @@ def main():
     threading.Thread(target=telemetry_loop, daemon=True).start()
     threading.Thread(target=screen_stream_loop, daemon=True).start()
     threading.Thread(target=connect_loop, daemon=True).start()
+    threading.Thread(target=input_watchdog_loop, daemon=True).start()
 
     if screen_ctl.available:
         # ใช้ Tkinter mainloop เป็นลูปหลัก + poll คิว GUI
