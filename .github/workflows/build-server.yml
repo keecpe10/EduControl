@@ -1,12 +1,16 @@
 name: Build EduControl Server (Windows)
 
-# รันเมื่อ: กดสั่งเองจากหน้า Actions หรือแก้ backend/frontend
+# รันเมื่อ:
+#  - กดสั่งเองจากหน้า Actions (workflow_dispatch)
+#  - มีการแก้ backend/ หรือ frontend/
+#  - มีการแก้ตัว workflow เอง (ไม่งั้นแก้ workflow แล้วต้องมากดรันมือทุกครั้ง)
 on:
   workflow_dispatch:
   push:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - '.github/workflows/build-server.yml'
 
 jobs:
   build:

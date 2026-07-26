@@ -3,11 +3,13 @@ name: Build EduControl Agent (Windows)
 # รันเมื่อ:
 #  - กดสั่งเองจากหน้า Actions (workflow_dispatch)
 #  - มีการแก้ไฟล์ในโฟลเดอร์ agent/
+#  - มีการแก้ตัว workflow เอง (ไม่งั้นแก้ workflow แล้วต้องมากดรันมือทุกครั้ง)
 on:
   workflow_dispatch:
   push:
     paths:
       - 'agent/**'
+      - '.github/workflows/build-agent.yml'
 
 jobs:
   build:
