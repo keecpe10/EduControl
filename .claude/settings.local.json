@@ -163,7 +163,8 @@
       "Bash(rm -rf __TRACKED_VAR__/zt)",
       "Bash(mkdir -p __TRACKED_VAR__/zt)",
       "Bash(cp agent_dist/version.txt __TRACKED_VAR__/zt/)",
-      "Bash(DATABASE_URL=sqlite:///__TRACKED_VAR__/zt.db AGENT_DIST_DIR=__TRACKED_VAR__/zt ./venv/bin/python -c ' *)"
+      "Bash(DATABASE_URL=sqlite:///__TRACKED_VAR__/zt.db AGENT_DIST_DIR=__TRACKED_VAR__/zt ./venv/bin/python -c ' *)",
+      "Bash(xargs du -ch)"
     ]
   }
 }
