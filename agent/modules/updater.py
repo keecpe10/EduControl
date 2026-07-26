@@ -10,14 +10,44 @@ Agent Self-Update
 """
 import os
 import sys
+import shutil
 import tempfile
 import subprocess
 import urllib.request
+
+# ขนาดขั้นต่ำที่ยอมรับว่าเป็น .exe จริง (ไฟล์จริงมีขนาดหลายสิบ MB)
+# กันกรณีเซิร์ฟเวอร์ตอบหน้า error สั้น ๆ แทนไฟล์
+MIN_EXE_SIZE = 1_000_000
 
 
 def is_frozen():
     """True เมื่อรันเป็น .exe (PyInstaller), False เมื่อรันเป็นสคริปต์ dev"""
     return getattr(sys, 'frozen', False)
+
+
+def is_download_complete(actual_size, expected_size, min_size=MIN_EXE_SIZE):
+    """
+    ตรวจว่าไฟล์ที่ดาวน์โหลดมาครบถ้วนไหม ก่อนจะเอาไปเขียนทับตัวที่ใช้งานได้อยู่
+
+    - expected_size: ค่าจากเฮดเดอร์ Content-Length (None ถ้าเซิร์ฟเวอร์ไม่ได้บอก)
+    - ถ้ารู้ขนาดที่ควรจะเป็น ต้องเท่ากันเป๊ะ — โหลดขาดกลางคันคือสาเหตุที่ทำให้
+      agent เสียจนขึ้น "failed to load Python DLL"
+    - ถ้าไม่รู้ อย่างน้อยต้องใหญ่กว่า min_size
+    """
+    if actual_size < min_size:
+        return False
+    if expected_size is not None and actual_size != expected_size:
+        return False
+    return True
+
+
+def _discard(path):
+    """ลบไฟล์ที่โหลดมาไม่สมบูรณ์ทิ้ง ไม่ให้ค้างไว้เผลอเอาไปติดตั้ง"""
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except Exception:
+        pass
 
 
 def apply_update(download_url):
@@ -35,15 +65,28 @@ def apply_update(download_url):
     new_exe = os.path.join(install_dir, 'EduControlAgent_new.exe')
 
     # 1) ดาวน์โหลดไฟล์ใหม่
+    #    ต้องอ่าน Content-Length มาเทียบกับขนาดที่ได้จริง เพราะถ้าโหลดขาดกลางคัน
+    #    แล้วปล่อยให้ไปเขียนทับตัวเดิม เครื่องนักเรียนจะเปิด agent ไม่ขึ้นอีกเลย
     print(f'[Update] กำลังดาวน์โหลดเวอร์ชันใหม่จาก {download_url}')
+    expected_size = None
     try:
-        urllib.request.urlretrieve(download_url, new_exe)
+        with urllib.request.urlopen(download_url, timeout=60) as resp:
+            header = resp.headers.get('Content-Length')
+            if header and header.strip().isdigit():
+                expected_size = int(header)
+            with open(new_exe, 'wb') as f:
+                shutil.copyfileobj(resp, f)
     except Exception as e:
         print(f'[Update] ดาวน์โหลดไม่สำเร็จ: {e}')
+        _discard(new_exe)
         return False
 
-    if not os.path.exists(new_exe) or os.path.getsize(new_exe) < 1000:
-        print('[Update] ไฟล์ที่โหลดมาไม่ถูกต้อง')
+    actual_size = os.path.getsize(new_exe) if os.path.exists(new_exe) else 0
+    if not is_download_complete(actual_size, expected_size):
+        print(f'[Update] ไฟล์ที่โหลดมาไม่ครบ ({actual_size} ไบต์ '
+              f'คาดไว้ {expected_size if expected_size is not None else "ไม่ทราบ"}) '
+              f'— ยกเลิกการติดตั้ง ใช้เวอร์ชันเดิมต่อ')
+        _discard(new_exe)
         return False
 
     # 2) เขียนสคริปต์อัปเดต
