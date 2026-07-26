@@ -155,7 +155,15 @@
       "Bash(command -v gh)",
       "Read(//usr/local/bin/**)",
       "Bash(git switch *)",
-      "Bash(git branch *)"
+      "Bash(git branch *)",
+      "Bash(curl -s http://localhost:5001/api/agent/latest-version)",
+      "Bash(/Users/panupongdonkrathok16/Documents/EduControl/backend/venv/bin/python -c ' *)",
+      "Bash(curl -s -o /tmp/agent_dl_test.exe http://localhost:5001/api/agent/download)",
+      "Bash(rm -f /tmp/agent_dl_test.exe)",
+      "Bash(rm -rf __TRACKED_VAR__/zt)",
+      "Bash(mkdir -p __TRACKED_VAR__/zt)",
+      "Bash(cp agent_dist/version.txt __TRACKED_VAR__/zt/)",
+      "Bash(DATABASE_URL=sqlite:///__TRACKED_VAR__/zt.db AGENT_DIST_DIR=__TRACKED_VAR__/zt ./venv/bin/python -c ' *)"
     ]
   }
 }
