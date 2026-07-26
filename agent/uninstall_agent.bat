@@ -21,9 +21,19 @@ taskkill /IM EduControlAgent.exe /F >nul 2>&1
 REM --- ลบ Scheduled Task ---
 schtasks /Delete /TN "%TASK%" /F >nul 2>&1
 
-REM --- ลบไฟล์ที่ติดตั้งไว้ ---
-if exist "%INSTALL_DIR%\EduControlAgent.exe" del /F /Q "%INSTALL_DIR%\EduControlAgent.exe" >nul 2>&1
+REM --- ลบโฟลเดอร์ที่ติดตั้งไว้ทั้งหมด ---
+REM     แพ็กเกจเป็นแบบ onedir จึงต้องลบทั้งโฟลเดอร์ ไม่ใช่แค่ไฟล์ .exe
+REM     ไม่งั้นโฟลเดอร์ _internal จะค้างอยู่หลายสิบ MB
+timeout /t 2 /nobreak >nul
+if exist "%INSTALL_DIR%" rmdir /s /q "%INSTALL_DIR%" >nul 2>&1
+if exist "%INSTALL_DIR%_old" rmdir /s /q "%INSTALL_DIR%_old" >nul 2>&1
 
-echo.
-echo [OK] ถอนการติดตั้งเรียบร้อย EduControl Agent จะไม่เปิดเองอีก
+if exist "%INSTALL_DIR%" (
+  echo.
+  echo [!] ลบโฟลเดอร์ไม่หมด อาจมีไฟล์ถูกใช้งานอยู่
+  echo     ลองรีสตาร์ทเครื่องแล้วรันไฟล์นี้อีกครั้ง
+) else (
+  echo.
+  echo [OK] ถอนการติดตั้งเรียบร้อย EduControl Agent จะไม่เปิดเองอีก
+)
 pause
