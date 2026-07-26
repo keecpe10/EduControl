@@ -20,6 +20,40 @@ except Exception:
     HAS_TK = False
 
 
+def fit_size(img_w, img_h, screen_w, screen_h):
+    """
+    คำนวณขนาดภาพให้พอดีจอนักเรียนโดยรักษาสัดส่วนเดิม (ส่วนที่เหลือเป็นขอบดำ)
+
+    ต้องคำนวณเองแทนการใช้ PIL.thumbnail() เพราะ thumbnail ย่อได้อย่างเดียว
+    ขยายไม่ได้ ภาพจากครู (กว้างสุด 1280) จึงไม่เคยเต็มจอ 1920 เลย
+    """
+    if img_w <= 0 or img_h <= 0:
+        return max(1, screen_w), max(1, screen_h)
+    scale = min(screen_w / img_w, screen_h / img_h)
+    return max(1, round(img_w * scale)), max(1, round(img_h * scale))
+
+
+def _enable_dpi_awareness():
+    """
+    บอก Windows ว่าโปรแกรมนี้คิดพิกัดเป็นพิกเซลจริงเอง
+
+    ถ้าไม่ประกาศ เครื่องที่ตั้งสเกลการแสดงผล 125%/150% จะรายงานขนาดจอผิด
+    (เช่น 1536 แทน 1920) แล้ว Windows จะยืดหน้าต่างให้เองจนภาพเบลอ
+    ต้องเรียกก่อนสร้าง Tk root ไม่งั้นไม่มีผล
+    """
+    if not IS_WINDOWS:
+        return
+    import ctypes
+    try:
+        # PROCESS_PER_MONITOR_DPI_AWARE (Windows 8.1+)
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()  # Windows 7
+        except Exception:
+            pass
+
+
 class ScreenController:
     """จัดการหน้าต่าง lock/message — สร้างครั้งเดียวบน main thread"""
 
@@ -35,6 +69,7 @@ class ScreenController:
         self.banner_window = None
         if HAS_TK:
             try:
+                _enable_dpi_awareness()  # ต้องเรียกก่อนสร้าง Tk root
                 self.root = tk.Tk()
                 self.root.withdraw()  # ซ่อน root หลัก
             except Exception as e:
@@ -44,6 +79,29 @@ class ScreenController:
     @property
     def available(self):
         return self.root is not None
+
+    def screen_size(self):
+        """ขนาดจอจริงของเครื่องนักเรียน (พิกเซลจริง เพราะประกาศ DPI-aware แล้ว)"""
+        if not self.available:
+            return (0, 0)
+        return self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+
+    def _make_fullscreen(self, win):
+        """
+        ทำให้หน้าต่างเต็มจอนักเรียนจริง ๆ
+
+        ไม่ใช้ attributes('-fullscreen') เพราะบน Windows มันตีกับ
+        overrideredirect() — เรียกอย่างหลังทีหลังแล้วสถานะเต็มจอจะหลุด
+        เหลือหน้าต่างเล็กไม่มีขอบ จึงกำหนด geometry ตามขนาดจอที่ตรวจได้แทน
+        """
+        sw, sh = self.screen_size()
+        try:
+            win.overrideredirect(True)
+        except Exception:
+            pass
+        win.geometry(f'{sw}x{sh}+0+0')
+        win.attributes('-topmost', True)
+        return sw, sh
 
     # ---- LOCK ----
     def lock(self, message='กรุณามองหน้าครู'):
@@ -55,20 +113,24 @@ class ScreenController:
 
         win = tk.Toplevel(self.root)
         self.lock_window = win
-        win.attributes('-fullscreen', True)
-        win.attributes('-topmost', True)
         win.configure(bg='#0f172a')
         win.protocol('WM_DELETE_WINDOW', lambda: None)  # ปิดด้วย X ไม่ได้
-        try:
-            win.overrideredirect(True)
-        except Exception:
-            pass
+        sw, sh = self._make_fullscreen(win)
 
-        tk.Label(win, text='🔒', font=('Arial', 90), bg='#0f172a', fg='#f8fafc').pack(pady=(120, 10))
-        tk.Label(win, text=message, font=('Arial', 40, 'bold'),
-                 bg='#0f172a', fg='#f8fafc', wraplength=1000).pack(pady=10)
-        tk.Label(win, text='หน้าจอถูกล็อกโดยครู', font=('Arial', 18),
-                 bg='#0f172a', fg='#94a3b8').pack(pady=6)
+        # ขนาดตัวอักษรคิดตามความสูงจอ ไม่ฮาร์ดโค้ด
+        # จอ 1366x768 กับจอ 4K จะได้สัดส่วนที่อ่านได้เหมือนกัน
+        # ใช้เลขติดลบเพราะ Tkinter ตีความเลขบวกเป็น point แล้วคูณ DPI อีกชั้น
+        # ซึ่งจะทำให้ตัวอักษรใหญ่เกินจริงบนเครื่องที่ตั้งสเกล ส่วนเลขติดลบคือพิกเซลตรง ๆ
+        icon_px = -max(48, int(sh * 0.11))
+        msg_px = -max(18, int(sh * 0.045))
+        sub_px = -max(11, int(sh * 0.020))
+
+        tk.Label(win, text='🔒', font=('Arial', icon_px),
+                 bg='#0f172a', fg='#f8fafc').pack(pady=(int(sh * 0.15), int(sh * 0.01)))
+        tk.Label(win, text=message, font=('Arial', msg_px, 'bold'),
+                 bg='#0f172a', fg='#f8fafc', wraplength=int(sw * 0.8)).pack(pady=int(sh * 0.012))
+        tk.Label(win, text='หน้าจอถูกล็อกโดยครู', font=('Arial', sub_px),
+                 bg='#0f172a', fg='#94a3b8').pack(pady=int(sh * 0.008))
 
         # กันปิดด้วยคีย์ลัด (best-effort)
         win.bind('<Escape>', lambda e: 'break')
@@ -99,18 +161,13 @@ class ScreenController:
             return
         win = tk.Toplevel(self.root)
         self.share_window = win
-        win.attributes('-fullscreen', True)
-        win.attributes('-topmost', True)
         win.configure(bg='black')
         win.protocol('WM_DELETE_WINDOW', lambda: None)  # ปิดด้วย X ไม่ได้
-        try:
-            win.overrideredirect(True)
-        except Exception:
-            pass
+        sw, sh = self._make_fullscreen(win)
 
         self.share_label = tk.Label(win, bg='black',
                                     text='กำลังเชื่อมต่อหน้าจอครู...',
-                                    fg='#94a3b8', font=('Arial', 20))
+                                    fg='#94a3b8', font=('Arial', -max(12, int(sh * 0.025))))
         self.share_label.pack(expand=True, fill='both')
         self._share_imgref = None
 
@@ -128,9 +185,12 @@ class ScreenController:
         from PIL import Image, ImageTk
         import io
         img = Image.open(io.BytesIO(jpeg_bytes))
-        sw = self.share_window.winfo_screenwidth()
-        sh = self.share_window.winfo_screenheight()
-        img.thumbnail((sw, sh))
+        sw, sh = self.screen_size()
+        target = fit_size(img.width, img.height, sw, sh)
+        if target != img.size:
+            # LANCZOS ให้คุณภาพดีที่สุดตอนขยาย ภาพจากครูกว้างสุด 1280
+            # จึงต้องขยายขึ้นเกือบทุกครั้งบนจอ 1920
+            img = img.resize(target, Image.LANCZOS)
         photo = ImageTk.PhotoImage(img)
         self.share_label.configure(image=photo, text='')
         self._share_imgref = photo  # เก็บ ref กัน GC ลบภาพ
@@ -162,14 +222,9 @@ class ScreenController:
             return
         win = tk.Toplevel(self.root)
         self.login_window = win
-        win.attributes('-fullscreen', True)
-        win.attributes('-topmost', True)
         win.configure(bg='#0f172a')
         win.protocol('WM_DELETE_WINDOW', lambda: None)
-        try:
-            win.overrideredirect(True)
-        except Exception:
-            pass
+        self._make_fullscreen(win)
 
         card = tk.Frame(win, bg='#ffffff', padx=52, pady=42)
         card.place(relx=0.5, rely=0.5, anchor='center')
