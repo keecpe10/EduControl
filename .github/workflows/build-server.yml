@@ -1,4 +1,4 @@
-name: Build EduControl Server (Windows .exe)
+name: Build EduControl Server (Windows)
 
 # รันเมื่อ: กดสั่งเองจากหน้า Actions หรือแก้ backend/frontend
 on:
@@ -24,7 +24,7 @@ jobs:
           npm install
           npm run build
 
-      # ---- แพ็ก backend + หน้าเว็บ เป็น .exe เดียว ----
+      # ---- แพ็ก backend + หน้าเว็บ ----
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -34,12 +34,48 @@ jobs:
           pip install -r backend/requirements.txt
           pip install pyinstaller
 
-      - name: Build EduControlServer.exe
-        run: pyinstaller --noconfirm --onefile --name EduControlServer --paths backend --add-data "frontend/dist;frontend_dist" --collect-all sqlalchemy --collect-all psycopg --collect-all psycopg_binary --hidden-import engineio.async_drivers.threading --hidden-import simple_websocket backend/app.py
+      # ใช้ --onedir ไม่ใช่ --onefile
+      # onefile แตกไฟล์ทั้งหมดลง %TEMP%\_MEIxxxx ทุกครั้งที่เปิดโปรแกรม
+      # ถ้าแอนติไวรัส ดิสก์เต็ม หรือสิทธิ์ Temp ขวางแม้แต่นิดเดียว จะขึ้น
+      # "failed to load Python DLL" ทั้งที่ไฟล์สมบูรณ์ดี — เคยเจอมาแล้วกับ agent
+      # onedir ไม่แตกไฟล์ลง Temp เลย เปิดเร็วกว่าและเสถียรกว่ามาก
+      - name: Build (onedir)
+        run: >
+          pyinstaller --noconfirm --onedir --name EduControlServer
+          --paths backend
+          --add-data "frontend/dist;frontend_dist"
+          --collect-all sqlalchemy
+          --collect-all psycopg
+          --collect-all psycopg_binary
+          --hidden-import engineio.async_drivers.threading
+          --hidden-import simple_websocket
+          backend/app.py
 
-      - name: Upload .exe artifact
+      - name: ตรวจว่าแพ็กเกจครบก่อนปล่อยออกไป
+        shell: pwsh
+        run: |
+          $exe = "dist/EduControlServer/EduControlServer.exe"
+          $internal = "dist/EduControlServer/_internal"
+          if (-not (Test-Path $exe)) { throw "ไม่พบ $exe" }
+          if (-not (Test-Path $internal)) { throw "ไม่พบโฟลเดอร์ _internal" }
+          $dll = Get-ChildItem $internal -Filter "python*.dll"
+          if (-not $dll) { throw "ไม่พบ python DLL ใน _internal" }
+          # หน้าเว็บที่ build แล้วต้องถูกฝังมาด้วย ไม่งั้นเปิด dashboard ไม่ได้
+          # PyInstaller 6 วาง data ไว้ใน _internal ส่วนรุ่นเก่าวางไว้ระดับบน
+          # ยอมรับทั้งสองแบบ จะได้ไม่ล้มเพราะแค่ layout ต่างกัน
+          $fe = @("$internal/frontend_dist/index.html",
+                  "dist/EduControlServer/frontend_dist/index.html") |
+                Where-Object { Test-Path $_ }
+          if (-not $fe) { throw "ไม่พบหน้าเว็บที่ build แล้ว (frontend_dist/index.html)" }
+          Write-Host "แพ็กเกจครบ: $($dll.Name) + $($fe[0])"
+
+      # อัปโหลดเฉพาะ "ข้างใน" โฟลเดอร์ เพื่อให้ครูแตก zip ลงโฟลเดอร์เดียว
+      # แล้วได้ EduControlServer.exe กับ _internal อยู่ระดับเดียวกัน
+      # ซึ่งเป็นระดับที่ config.py ใช้เก็บ educontrol.db และ agent_dist
+      # (WRITABLE_DIR = โฟลเดอร์ที่วาง .exe ไว้)
+      - name: Upload โฟลเดอร์เซิร์ฟเวอร์
         uses: actions/upload-artifact@v4
         with:
-          name: EduControlServer-exe
-          path: dist/EduControlServer.exe
+          name: EduControlServer-folder
+          path: dist/EduControlServer/
           if-no-files-found: error
