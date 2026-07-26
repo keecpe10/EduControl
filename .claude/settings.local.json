@@ -137,7 +137,13 @@
       "Bash(./backend/venv/bin/python -m pytest backend/tests/ -v)",
       "Bash(/Users/panupongdonkrathok16/.claude/plugins/cache/claude-plugins-official/superpowers/6.1.1/skills/subagent-driven-development/scripts/review-package db6552a *)",
       "Bash(./agent/venv/bin/python -m pytest agent/tests/ -q)",
-      "Bash(./backend/venv/bin/python -m pytest backend/tests/ -q)"
+      "Bash(./backend/venv/bin/python -m pytest backend/tests/ -q)",
+      "Bash(grep -oE \"^\\(main|settings|version\\)$\")",
+      "Bash(/Users/panupongdonkrathok16/Documents/EduControl/backend/venv/bin/python -)",
+      "Bash(./agent/venv/bin/python -m pytest agent/tests/test_updater.py -q)",
+      "Bash(./agent/venv/bin/python -m pytest agent/tests/test_updater.py -v)",
+      "Bash(curl -sI http://localhost:5001/api/agent/download)",
+      "Bash(./agent/venv/bin/python -c \"import ast; ast.parse\\(open\\('agent/modules/updater.py'\\).read\\(\\)\\); print\\('updater.py syntax OK'\\)\")"
     ]
   }
 }
