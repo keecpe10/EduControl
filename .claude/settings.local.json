@@ -143,7 +143,19 @@
       "Bash(./agent/venv/bin/python -m pytest agent/tests/test_updater.py -q)",
       "Bash(./agent/venv/bin/python -m pytest agent/tests/test_updater.py -v)",
       "Bash(curl -sI http://localhost:5001/api/agent/download)",
-      "Bash(./agent/venv/bin/python -c \"import ast; ast.parse\\(open\\('agent/modules/updater.py'\\).read\\(\\)\\); print\\('updater.py syntax OK'\\)\")"
+      "Bash(./agent/venv/bin/python -c \"import ast; ast.parse\\(open\\('agent/modules/updater.py'\\).read\\(\\)\\); print\\('updater.py syntax OK'\\)\")",
+      "Bash(ipconfig getifaddr *)",
+      "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate)",
+      "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getblockall)",
+      "Bash(ipconfig getpacket *)",
+      "Bash(networksetup -getairportnetwork en0)",
+      "Bash(./agent/venv/bin/python -m pytest agent/tests/test_screen_fit.py -q)",
+      "Bash(./agent/venv/bin/python -c \"import ast; ast.parse\\(open\\('agent/modules/screen_lock.py'\\).read\\(\\)\\); print\\('syntax OK'\\)\")",
+      "Bash(./agent/venv/bin/python -)",
+      "Bash(command -v gh)",
+      "Read(//usr/local/bin/**)",
+      "Bash(git switch *)",
+      "Bash(git branch *)"
     ]
   }
 }
