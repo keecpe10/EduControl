@@ -1,4 +1,4 @@
-name: Build EduControl Agent (Windows .exe)
+name: Build EduControl Agent (Windows)
 
 # รันเมื่อ:
 #  - กดสั่งเองจากหน้า Actions (workflow_dispatch)
@@ -25,13 +25,82 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Build EduControlAgent.exe
-        working-directory: agent
-        run: pyinstaller --noconfirm --onefile --noconsole --name EduControlAgent --hidden-import pystray._win32 --hidden-import engineio.async_drivers.threading --hidden-import PIL._tkinter_finder main.py
+      - name: อ่านเวอร์ชันจาก agent/version.py
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path agent/version.py -Pattern "VERSION\s*=\s*'([^']+)'").Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "agent version = $v"
 
-      - name: Upload .exe artifact
+      # ถ้าเลขสองที่ไม่ตรงกัน ปุ่มอัปเดตบนหน้าเว็บจะขึ้นค้างไม่หาย
+      # แล้วครูจะกดอัปเดตวนจนเครื่องนักเรียนพัง — เคยเกิดมาแล้ว จึงเตือนตั้งแต่ build
+      - name: ตรวจว่า version.py ตรงกับ agent_dist/version.txt
+        shell: pwsh
+        run: |
+          $py = "${{ steps.ver.outputs.version }}"
+          $txtPath = "backend/agent_dist/version.txt"
+          if (Test-Path $txtPath) {
+            $txt = (Get-Content $txtPath -Raw).Trim()
+            if ($py -ne $txt) {
+              Write-Host "::warning::version.py ($py) ไม่ตรงกับ version.txt ($txt) - อย่าลืมแก้ version.txt ตอนวางแพ็กเกจใหม่"
+            } else {
+              Write-Host "เวอร์ชันตรงกัน: $py"
+            }
+          }
+
+      # ใช้ --onedir ไม่ใช่ --onefile
+      # onefile แตกไฟล์ลง %TEMP%\_MEIxxxx ทุกครั้งที่เปิดโปรแกรม ถ้าแอนติไวรัส
+      # หรือสิทธิ์ Temp ขวางแม้แต่นิดเดียว จะขึ้น "failed to load Python DLL"
+      # ทั้งที่ไฟล์สมบูรณ์ดี - onedir ไม่แตกไฟล์ลง Temp เลย
+      - name: Build (onedir)
+        working-directory: agent
+        run: >
+          pyinstaller --noconfirm --onedir --noconsole --name EduControlAgent
+          --hidden-import pystray._win32
+          --hidden-import engineio.async_drivers.threading
+          --hidden-import PIL._tkinter_finder
+          main.py
+
+      - name: ตรวจว่าแพ็กเกจครบก่อนปล่อยออกไป
+        shell: pwsh
+        working-directory: agent
+        run: |
+          $exe = "dist/EduControlAgent/EduControlAgent.exe"
+          $internal = "dist/EduControlAgent/_internal"
+          if (-not (Test-Path $exe)) { throw "ไม่พบ $exe" }
+          if (-not (Test-Path $internal)) { throw "ไม่พบโฟลเดอร์ _internal" }
+          $dll = Get-ChildItem $internal -Filter "python*.dll"
+          if (-not $dll) { throw "ไม่พบ python DLL ใน _internal" }
+          Write-Host "แพ็กเกจครบ: $($dll.Name)"
+
+      - name: บีบเป็น .zip สำหรับวางที่ backend/agent_dist/
+        shell: pwsh
+        working-directory: agent
+        run: Compress-Archive -Path 'dist/EduControlAgent/*' -DestinationPath 'dist/EduControlAgent.zip' -Force
+
+      # โฟลเดอร์สำหรับติดตั้งเครื่องนักเรียนด้วยมือ (ใช้คู่กับ install_agent.bat)
+      - name: Upload โฟลเดอร์สำหรับติดตั้ง
         uses: actions/upload-artifact@v4
         with:
-          name: EduControlAgent-exe
-          path: agent/dist/EduControlAgent.exe
+          name: EduControlAgent-${{ steps.ver.outputs.version }}-folder
+          path: agent/dist/EduControlAgent/
+          if-no-files-found: error
+
+      # ไฟล์ .zip สำหรับให้ครูวางที่ backend/agent_dist/ ให้เครื่องอื่นอัปเดตเอง
+      - name: Upload .zip สำหรับอัปเดต
+        uses: actions/upload-artifact@v4
+        with:
+          name: EduControlAgent-${{ steps.ver.outputs.version }}-zip
+          path: agent/dist/EduControlAgent.zip
+          if-no-files-found: error
+
+      # install_agent.bat ต้องไปคู่กับโฟลเดอร์ ติดมาให้เลยจะได้ไม่ต้องหา
+      - name: Upload สคริปต์ติดตั้ง
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-scripts
+          path: |
+            agent/install_agent.bat
+            agent/uninstall_agent.bat
           if-no-files-found: error
